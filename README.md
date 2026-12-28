@@ -12,10 +12,8 @@ FastAPI backend & mobile-friendly Web UI running entirely on **local Ollama** (`
 ## Google Colab Setup (Free T4 GPU)
 
 1. Open directly in Colab: `https://colab.research.google.com/github/Arifspj/astrology-palmistry-backend/blob/main/colab_setup.ipynb`
-   (or **File -> Open notebook -> GitHub ->** enable private repos and select `Arifspj/astrology-palmistry-backend`).
-2. Select **Runtime -> Change runtime type -> T4 GPU**.
-3. Because this repository is **private**, add a read-only GitHub token named `GITHUB_TOKEN` in Colab's left sidebar (**Secrets / Key icon**) so Cell 2 can clone it automatically.
-4. Click **Runtime -> Run all**. Cell 7 prints a live `https://*.trycloudflare.com` URL you can open directly on your phone.
+2. Select **Runtime -> Change runtime type -> T4 GPU** and click **Save**.
+3. Click **Runtime -> Run all** (`Ctrl + F9`). Cell 7 prints a live `https://*.trycloudflare.com` URL you can open directly on your phone.
 
 Or from a Colab/Linux GPU terminal:
 ```bash

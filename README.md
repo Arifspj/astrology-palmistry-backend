@@ -1,11 +1,11 @@
 # AI Astrology (Kundli) & Palmistry Backend (100% Local Ollama)
 
-FastAPI backend & mobile-friendly Web UI running entirely on **local Ollama** (`llama3.1` + `llama3.2-vision`) with zero external LLM API keys:
+FastAPI backend & mobile-friendly Web UI running entirely on **local Ollama** (`llama3.1` + `minicpm-v`) with zero external LLM API keys:
 
 - **Web UI (`static/`)**: Mobile-friendly frontend with interactive North Indian Diamond SVG Kundli Chart, house inspector, planetary table, and side-by-side OpenCV palm image enhancement preview.
 - **Vedic Astrology (`astrology_engine.py`)**: `geopy` (Nominatim) geocoding + `timezonefinder` timezone lookup + `pyswisseph` with Lahiri Ayanamsa (`swe.SIDM_LAHIRI`).
 - **Palmistry Preprocessing (`palmistry_engine.py`)**: OpenCV grayscale conversion, gentle bilateral denoising, CLAHE contrast enhancement, subtle unsharp-mask sharpening, and base64 encoding.
-- **Local AI Service (`llm_service.py`)**: Connects strictly to local Ollama (`http://localhost:11434/api/generate`) using `llama3.1` for Hinglish Kundli readings and `llama3.2-vision` for Hinglish palm readings.
+- **Local AI Service (`llm_service.py`)**: Connects strictly to local Ollama (`http://localhost:11434/api/generate`) using `llama3.1` for Hinglish Kundli readings and `minicpm-v` for Hinglish palm readings.
 - **FastAPI Server (`main.py`)**: Serves the Web UI at `GET /` plus `GET /api/info`, `POST /api/kundli`, `POST /api/palm-reading?include_preview=true`, and `GET /health`.
 - **Google Colab T4 GPU Setup**: `colab_setup.ipynb` (with free Cloudflare Tunnel public URL) and `run_colab.sh`.
 
@@ -26,7 +26,7 @@ chmod +x run_colab.sh
 ```bash
 ollama serve
 ollama pull llama3.1
-ollama pull llama3.2-vision
+ollama pull minicpm-v
 
 pip install -r requirements.txt
 python test_astrology.py
@@ -37,7 +37,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
 - `OLLAMA_GENERATE_URL` (default: `http://localhost:11434/api/generate`)
 - `OLLAMA_KUNDLI_MODEL` (default: `llama3.1`)
-- `OLLAMA_PALM_MODEL` (default: `llama3.2-vision`)
+- `OLLAMA_PALM_MODEL` (default: `minicpm-v`)
 - `OLLAMA_TIMEOUT_SECONDS` (default: `180`)
 
 ## API Endpoints

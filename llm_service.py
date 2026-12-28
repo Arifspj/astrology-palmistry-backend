@@ -13,10 +13,10 @@ import requests
 OLLAMA_GENERATE_URL = os.getenv("OLLAMA_GENERATE_URL", "http://localhost:11434/api/generate")
 OLLAMA_BASE_URL = OLLAMA_GENERATE_URL.rsplit("/api/", 1)[0]
 KUNDLI_MODEL = os.getenv("OLLAMA_KUNDLI_MODEL", "llama3.1")
-PALM_MODEL = os.getenv("OLLAMA_PALM_MODEL", "llama3.2-vision")
+PALM_MODEL = os.getenv("OLLAMA_PALM_MODEL", "minicpm-v")
 OLLAMA_CONNECT_TIMEOUT = int(os.getenv("OLLAMA_CONNECT_TIMEOUT", "10"))
 OLLAMA_TIMEOUT_SECONDS = int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))
-OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "10m")
 
 
 class OllamaServiceError(RuntimeError):

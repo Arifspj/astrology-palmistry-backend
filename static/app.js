@@ -1167,12 +1167,12 @@
       if (!res.ok) {
         badge.textContent = "Ollama Offline";
         const msg = (json.detail && json.detail.message) || json.detail || `Error ${res.status}`;
-        body.innerHTML = `<p class="muted-copy">Palm image OpenCV se enhance ho gayi hai, lekin AI reading ke liye local Ollama (<code>llama3.2-vision</code>) running hona zaroori hai.</p><p class="muted-xs" style="margin-top:6px;"><strong>Details:</strong> ${escapeHtml(msg)}</p>`;
+        body.innerHTML = `<p class="muted-copy">Palm image OpenCV se enhance ho gayi hai, lekin AI reading ke liye local Ollama (<code>minicpm-v</code>) running hona zaroori hai.</p><p class="muted-xs" style="margin-top:6px;"><strong>Details:</strong> ${escapeHtml(msg)}</p>`;
         feedback.textContent = "Enhanced preview ready; AI model offline.";
         return;
       }
 
-      badge.textContent = json.provider || "ollama:llama3.2-vision";
+      badge.textContent = json.provider || "ollama:minicpm-v";
       body.innerHTML = renderSimpleMarkdown(json.reading);
       feedback.textContent = "Palm reading complete!";
     } catch (err) {

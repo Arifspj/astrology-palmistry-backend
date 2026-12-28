@@ -22,9 +22,9 @@ echo "=== 3. Starting Ollama server in background ==="
 nohup ollama serve > /tmp/ollama.log 2>&1 &
 sleep 5
 
-echo "=== 4. Pulling llama3.1 and llama3.2-vision ==="
+echo "=== 4. Pulling llama3.1 and minicpm-v ==="
 ollama pull llama3.1
-ollama pull llama3.2-vision
+ollama pull minicpm-v
 
 echo "=== 5. Installing Python dependencies ==="
 pip install --upgrade -r requirements.txt

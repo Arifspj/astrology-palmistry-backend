@@ -88,6 +88,85 @@ def _stream_ollama(payload: dict[str, Any]) -> Iterator[str]:
         ) from exc
 
 
+_OWN_SIGNS: dict[str, set[str]] = {
+    "Sun": {"Leo"},
+    "Moon": {"Cancer"},
+    "Mars": {"Aries", "Scorpio"},
+    "Mercury": {"Gemini", "Virgo"},
+    "Jupiter": {"Sagittarius", "Pisces"},
+    "Venus": {"Taurus", "Libra"},
+    "Saturn": {"Capricorn", "Aquarius"},
+}
+
+_EXALTED_SIGNS: dict[str, str] = {
+    "Sun": "Aries",
+    "Moon": "Taurus",
+    "Mars": "Capricorn",
+    "Mercury": "Virgo",
+    "Jupiter": "Cancer",
+    "Venus": "Pisces",
+    "Saturn": "Libra",
+}
+
+
+def _detect_key_yogas(kundli_data: dict[str, Any]) -> list[str]:
+    """Detect common classical Vedic yogas and chart highlights deterministically."""
+    planets = kundli_data.get("planets", {})
+    if not planets:
+        return []
+
+    highlights: list[str] = []
+    house_map: dict[int, list[str]] = {}
+    for pname, pdata in planets.items():
+        h = pdata.get("house")
+        if isinstance(h, int):
+            house_map.setdefault(h, []).append(pname)
+        rashi = pdata.get("rashi", "")
+        if rashi and rashi == _EXALTED_SIGNS.get(pname):
+            highlights.append(f"{pname} exalted in {rashi} (House {h})")
+        elif rashi and rashi in _OWN_SIGNS.get(pname, set()):
+            highlights.append(f"{pname} in own sign {rashi} (House {h})")
+
+    # Gajakesari Yoga: Jupiter in Kendra (1, 4, 7, 10) from Moon
+    moon = planets.get("Moon")
+    jupiter = planets.get("Jupiter")
+    if moon and jupiter and moon.get("house") and jupiter.get("house"):
+        dist = ((jupiter["house"] - moon["house"]) % 12) + 1
+        if dist in {1, 4, 7, 10}:
+            highlights.append(
+                f"Gajakesari Yoga (Moon & Jupiter in Kendra, {dist} house apart) — wisdom, respect & strong intuition"
+            )
+
+    # Chandra-Mangal Yoga: Moon and Mars conjunct or in 7th from each other
+    mars = planets.get("Mars")
+    if moon and mars and moon.get("house") and mars.get("house"):
+        dist = ((mars["house"] - moon["house"]) % 12) + 1
+        if dist in {1, 7}:
+            highlights.append("Chandra-Mangal Yoga — drive, emotional courage & earning ability")
+
+    # Budhaditya Yoga: Sun and Mercury in same house
+    sun = planets.get("Sun")
+    mercury = planets.get("Mercury")
+    if sun and mercury and sun.get("house") == mercury.get("house"):
+        highlights.append(f"Budhaditya Yoga (House {sun['house']}) — sharp intellect & communication")
+
+    # Lakshmi-Narayan Yoga: Mercury and Venus in same house
+    venus = planets.get("Venus")
+    if mercury and venus and mercury.get("house") == venus.get("house"):
+        highlights.append(
+            f"Lakshmi-Narayan Yoga (House {mercury['house']}) — creativity, charm & financial sense"
+        )
+
+    # Stellium (3+ planets in one house)
+    for house_num, occupants in sorted(house_map.items()):
+        if len(occupants) >= 3:
+            highlights.append(
+                f"Strong Stellium in House {house_num}: {', '.join(occupants)} — major life focus in this house"
+            )
+
+    return highlights
+
+
 def _compact_kundli_summary(kundli_data: dict[str, Any]) -> str:
     """Build a compact, token-efficient summary so Ollama responds quickly."""
     summary = kundli_data.get("summary", {})
@@ -112,6 +191,13 @@ def _compact_kundli_summary(kundli_data: dict[str, Any]) -> str:
             f"House {pdata.get('house', '')}, {pdata.get('degree_dms', '')}, "
             f"{pdata.get('nakshatra', '')} P{pdata.get('pada', '')}{retro}"
         )
+
+    yogas = _detect_key_yogas(kundli_data)
+    if yogas:
+        lines.append("Key Yogas & Highlights:")
+        for y in yogas:
+            lines.append(f"- {y}")
+
     return "\n".join(lines)
 
 
@@ -119,44 +205,50 @@ def _build_kundli_prompt(kundli_data: dict[str, Any]) -> str:
     person_name = kundli_data.get("name") or "Dost"
     compact_chart = _compact_kundli_summary(kundli_data)
 
-    return f"""Tum ek friendly, warm aur positive Vedic Astrologer ho.
-Neeche diye gaye Lahiri Ayanamsa Kundli chart ke basis par {person_name} ke liye ek crisp, insightful aur encouraging reading likho **natural Hinglish** mein (Hindi in Roman script).
+    return f"""Tum ek modern, warm aur practical Vedic Astrologer ho jo young Indians se bilkul natural Hinglish mein baat karta hai (like a smart friend explaining their birth chart over chai).
 
-Cover these 5 short sections:
-1. Namaste & Core Vibe (Lagna, Chandra Rashi aur Nakshatra summary)
-2. Personality & Strengths
-3. Career & Growth
-4. Wealth & Financial Mindset
-5. Practical Positive Tip
+Style example (follow this natural tone, do NOT copy literally):
+"Aapka Gemini Lagna aapko naturally curious aur quick-thinking banata hai. Baatein samajhna aur logon se connect karna aapki real superpower hai."
 
-Rules:
-- Language sirf natural Hinglish rakho, easy aur warm tone mein.
-- Asli Rashi, House aur Nakshatra names accurately use karo.
-- Koi fear-mongering ya negative guarantee mat do; end mein 1-line guidance disclaimer daalo.
-- Concise rakho (approx 220-300 words).
+Ab neeche diye gaye Lahiri Ayanamsa chart ke basis par {person_name} ke liye ek fresh, accurate aur personalized Hinglish reading likho.
 
-Kundli Summary:
+Cover these 5 sections:
+**1. Core Vibe** (2-3 lines: Lagna, Moon sign aur Nakshatra ka natural blend)
+**2. Personality & Strengths** (specific planets aur detected yogas ke basis par)
+**3. Career & Growth** (3-4 concrete modern career fields jaise media, tech, design, education, strategy, etc. jo chart se match karein)
+**4. Money & Wealth Mindset** (practical strengths + ek smart financial habit)
+**5. Simple Practical Tip** (2 short actionable habits — koi darr ya superstition nahi)
+
+Strict Rules:
+- Har sentence mein NAYE words aur ideas use karo. "samman aur aatmavishvas" ya "kushalta" jaise words ko baar-baar repeat BILKUL mat karo.
+- Stiff Sanskrit/textbook Hindi mat likho — simple everyday Hinglish (mixed with natural English words like career, focus, creative, confidence, mindset).
+- Neeche diye gaye asli Yogas, Houses, Rashis aur Nakshatra names accurately mention karo.
+- End mein 1 short disclaimer line daalo ki yeh self-reflection guidance hai.
+- Length: crisp 260-340 words.
+
+Chart Data:
 {compact_chart}
 """
 
 
 def _build_palm_prompt() -> str:
-    return """Tum ek expert, friendly aur positive Palmistry (Hastrekha Shastra) reader ho.
+    return """Tum ek expert, friendly aur modern Palmistry (Hastrekha Shastra) reader ho jo bilkul natural, conversational Hinglish mein baat karta hai (simple everyday Hindi + English words).
+
 Yeh ek contrast-enhanced grayscale palm photo hai jismein lines ko clearly highlight kiya gaya hai.
-Is photo ko dhyaan se dekh kar ek encouraging, grounded reading likho **natural Hinglish** mein (Hindi written in Roman script).
+Is photo ko dhyaan se dekh kar ek encouraging, specific aur grounded reading likho.
 
-Cover these sections clearly:
-1. Heart Line (Hriday Rekha) — emotional nature aur relationships
-2. Head Line (Mastishk Rekha) — thinking style, focus aur decision-making
-3. Life Line (Jeevan Rekha) — energy, vitality aur adaptability (darr bilkul mat failao)
-4. Fate Line / Other Notable Lines (sirf agar photo mein clearly dikhein; warna honestly mention karo)
-5. Overall Strengths & Practical Guidance
+Cover these sections:
+**1. Heart Line (Hriday Rekha)** — emotional vibe, relationships aur care style
+**2. Head Line (Mastishk Rekha)** — thinking style, focus aur decision-making
+**3. Life Line (Jeevan Rekha)** — energy, adaptability aur lifestyle flow (darr bilkul mat failao)
+**4. Fate Line / Extra Lines** — sirf agar photo mein clearly dikhein; agar blur/unclear ho toh honestly batao
+**5. Strengths & Practical Tip**
 
-Rules:
-- Natural, warm Hinglish tone use karo.
-- Sirf visible features describe karo; agar image blur/unclear ho toh better photo tip do.
+Strict Rules:
+- Same words baar-baar repeat mat karo; fresh, natural Hinglish likho.
+- Sirf wohi describe karo jo image mein actually visible lage; blur ho toh politely better photo tip do.
 - Koi medical diagnosis ya negative death/illness prediction mat do.
-- End mein 1-line disclaimer daalo ki yeh entertainment aur self-reflection guidance ke liye hai.
+- End mein 1-line disclaimer daalo ki yeh entertainment aur self-reflection ke liye hai.
 """
 
 
@@ -183,7 +275,12 @@ def generate_kundli_reading(kundli_data: dict[str, Any], model: str = KUNDLI_MOD
         "prompt": _build_kundli_prompt(kundli_data),
         "stream": False,
         "keep_alive": OLLAMA_KEEP_ALIVE,
-        "options": {"temperature": 0.7, "num_predict": 480},
+        "options": {
+            "temperature": 0.78,
+            "top_p": 0.9,
+            "repeat_penalty": 1.22,
+            "num_predict": 520,
+        },
     }
     return _call_ollama(payload)
 
@@ -194,7 +291,12 @@ def stream_kundli_reading(kundli_data: dict[str, Any], model: str = KUNDLI_MODEL
         "model": model,
         "prompt": _build_kundli_prompt(kundli_data),
         "keep_alive": OLLAMA_KEEP_ALIVE,
-        "options": {"temperature": 0.7, "num_predict": 480},
+        "options": {
+            "temperature": 0.78,
+            "top_p": 0.9,
+            "repeat_penalty": 1.22,
+            "num_predict": 520,
+        },
     }
     return _stream_ollama(payload)
 
@@ -219,7 +321,12 @@ def generate_palm_reading(
         "images": [image_base64],
         "stream": False,
         "keep_alive": OLLAMA_KEEP_ALIVE,
-        "options": {"temperature": 0.6, "num_predict": 520},
+        "options": {
+            "temperature": 0.68,
+            "top_p": 0.9,
+            "repeat_penalty": 1.2,
+            "num_predict": 520,
+        },
     }
     return _call_ollama(payload)
 

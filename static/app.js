@@ -290,6 +290,20 @@
     $("kundli-feedback").textContent = "Sample Kundli loaded.";
   });
 
+  // Safe XSS-escaped markdown renderer for **bold** headings inside AI readings
+  function escapeHtml(text) {
+    return text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function renderSimpleMarkdown(text) {
+    return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  }
+
   // Helper: fetch with AbortController timeout so the UI never hangs forever
   async function fetchWithTimeout(url, options, timeoutMs) {
     const controller = new AbortController();
@@ -409,7 +423,7 @@
             badge.textContent = "ollama:llama3.1";
           }
           fullText += chunk;
-          body.textContent = fullText;
+          body.innerHTML = renderSimpleMarkdown(fullText);
         }
       }
 
@@ -430,7 +444,7 @@
       const msg = err.name === "AbortError"
         ? "Ollama response timed out (150s). Check Colab GPU (`!ollama ps`) and retry."
         : err.message;
-      body.innerHTML = `<p class="muted-copy">Kundli chart calculate ho gaya! AI reading fail hui — check karein ki Colab mein local Ollama running hai (<code>!ollama ps</code>).</p><p class="muted-copy" style="margin-top:8px;"><strong>Details:</strong> ${msg}</p>`;
+      body.innerHTML = `<p class="muted-copy">Kundli chart calculate ho gaya! AI reading fail hui — check karein ki Colab mein local Ollama running hai (<code>!ollama ps</code>).</p><p class="muted-copy" style="margin-top:8px;"><strong>Details:</strong> ${escapeHtml(msg)}</p>`;
       feedback.textContent = "Chart ready; AI reading unavailable.";
     } finally {
       clearInterval(elapsedTimer);
@@ -511,7 +525,7 @@
       }
 
       badge.textContent = json.provider || "AI Ready";
-      body.textContent = json.reading;
+      body.innerHTML = renderSimpleMarkdown(json.reading);
       feedback.textContent = "Palm reading complete!";
     } catch (err) {
       feedback.textContent = `Error: ${err.message}`;

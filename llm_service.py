@@ -276,9 +276,9 @@ def generate_kundli_reading(kundli_data: dict[str, Any], model: str = KUNDLI_MOD
         "stream": False,
         "keep_alive": OLLAMA_KEEP_ALIVE,
         "options": {
-            "temperature": 0.78,
+            "repeat_penalty": 1.25,
+            "temperature": 0.7,
             "top_p": 0.9,
-            "repeat_penalty": 1.22,
             "num_predict": 520,
         },
     }
@@ -292,9 +292,9 @@ def stream_kundli_reading(kundli_data: dict[str, Any], model: str = KUNDLI_MODEL
         "prompt": _build_kundli_prompt(kundli_data),
         "keep_alive": OLLAMA_KEEP_ALIVE,
         "options": {
-            "temperature": 0.78,
+            "repeat_penalty": 1.25,
+            "temperature": 0.7,
             "top_p": 0.9,
-            "repeat_penalty": 1.22,
             "num_predict": 520,
         },
     }
@@ -322,9 +322,9 @@ def generate_palm_reading(
         "stream": False,
         "keep_alive": OLLAMA_KEEP_ALIVE,
         "options": {
-            "temperature": 0.68,
+            "repeat_penalty": 1.25,
+            "temperature": 0.7,
             "top_p": 0.9,
-            "repeat_penalty": 1.2,
             "num_predict": 520,
         },
     }

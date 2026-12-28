@@ -205,26 +205,33 @@ def _build_kundli_prompt(kundli_data: dict[str, Any]) -> str:
     person_name = kundli_data.get("name") or "Dost"
     compact_chart = _compact_kundli_summary(kundli_data)
 
-    return f"""Tum ek modern, warm aur practical Vedic Astrologer ho jo young Indians se bilkul natural Hinglish mein baat karta hai (like a smart friend explaining their birth chart over chai).
+    return f"""Tum ek expert, calm aur practical Vedic Astrologer ho. Neeche diye gaye Lahiri Ayanamsa chart ke basis par {person_name} ke liye **short, precise aur sharp** expert reading likho **natural Hinglish** mein (everyday Hindi + simple English words).
 
-Style example (follow this natural tone, do NOT copy literally):
-"Aapka Gemini Lagna aapko naturally curious aur quick-thinking banata hai. Baatein samajhna aur logon se connect karna aapki real superpower hai."
+Strictly use these exact 6 headings (har section sirf 2 crisp sentences, koi fluff nahi):
 
-Ab neeche diye gaye Lahiri Ayanamsa chart ke basis par {person_name} ke liye ek fresh, accurate aur personalized Hinglish reading likho.
+**Health**
+(energy, routine & wellness guidance based on Lagna/6th house/Moon)
 
-Cover these 5 sections:
-**1. Core Vibe** (2-3 lines: Lagna, Moon sign aur Nakshatra ka natural blend)
-**2. Personality & Strengths** (specific planets aur detected yogas ke basis par)
-**3. Career & Growth** (3-4 concrete modern career fields jaise media, tech, design, education, strategy, etc. jo chart se match karein)
-**4. Money & Wealth Mindset** (practical strengths + ek smart financial habit)
-**5. Simple Practical Tip** (2 short actionable habits — koi darr ya superstition nahi)
+**Emotion**
+(mental calm, mindset & inner balance based on Moon sign & Nakshatra)
+
+**Luck**
+(fortune, timing & opportunities based on 9th house, Jupiter & current Yogas)
+
+**Profession**
+(suitable modern career fields, strengths & work advice based on 10th house, Saturn, Mercury)
+
+**Personal Life**
+(relationships, family vibe & communication style based on 7th house, Venus, 5th house)
+
+**Travel**
+(short/long travel tendencies & planning advice based on 3rd/9th/12th house)
 
 Strict Rules:
-- Har sentence mein NAYE words aur ideas use karo. "samman aur aatmavishvas" ya "kushalta" jaise words ko baar-baar repeat BILKUL mat karo.
-- Stiff Sanskrit/textbook Hindi mat likho — simple everyday Hinglish (mixed with natural English words like career, focus, creative, confidence, mindset).
-- Neeche diye gaye asli Yogas, Houses, Rashis aur Nakshatra names accurately mention karo.
-- End mein 1 short disclaimer line daalo ki yeh self-reflection guidance hai.
-- Length: crisp 260-340 words.
+- Har section mein NAYE words aur specific chart insights do. Koi phrase baar-baar repeat mat karo.
+- Direct, expert aur positive tone rakho — bilkul short aur readable jaise premium astrology report.
+- Stiff Sanskrit words mat use karo; simple natural Hinglish likho.
+- End mein 1 short line disclaimer daalo: "Note: Yeh Vedic astrology guidance hai, final decisions apni soch se lein."
 
 Chart Data:
 {compact_chart}

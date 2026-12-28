@@ -10,6 +10,8 @@ import swisseph as swe
 from geopy.exc import GeopyError
 from geopy.geocoders import Nominatim
 
+from vedic_extras import enrich_kundli_report
+
 try:
     from timezonefinder import TimezoneFinder
 except ImportError:  # pragma: no cover - optional fallback if not yet installed
@@ -317,14 +319,15 @@ def calculate_kundli(
     city: str,
     country: str,
     name: Optional[str] = None,
+    gender: Optional[str] = None,
     latitude: Optional[float] = None,
     longitude: Optional[float] = None,
     tz_name: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Calculate Vedic Astrology planetary positions (Lahiri Ayanamsa).
+    """Calculate Vedic Astrology planetary positions (Lahiri Ayanamsa) plus full report extras.
 
-    If latitude/longitude are omitted, Nominatim (geopy) is used to look up
-    the coordinates and timezone for ``city`` and ``country``.
+    If latitude/longitude are omitted, Nominatim (geopy) is used with a 4s timeout
+    and automatic fallback to built-in Indian city coordinates.
     """
     if latitude is None or longitude is None:
         location_info = get_location_details(city, country)
@@ -343,6 +346,7 @@ def calculate_kundli(
             "latitude": round(lat, 6),
             "longitude": round(lon, 6),
             "timezone": resolved_tz,
+            "source": "manual_override",
         }
 
     local_dt, utc_dt = parse_birth_datetime(dob, birth_time, resolved_tz)
@@ -395,11 +399,29 @@ def calculate_kundli(
     ketu_data["vedic_name"] = "Ketu"
     planets["Ketu"] = ketu_data
 
+    # Outer planets (displayed in Planets table alongside the 9 classical Vedic grahas).
+    outer_planets: dict[str, dict[str, Any]] = {}
+    for english_name, vedic_name, planet_id in [
+        ("Uranus", "Arun", swe.URANUS),
+        ("Neptune", "Varun", swe.NEPTUNE),
+        ("Pluto", "Yam", swe.PLUTO),
+    ]:
+        xx, _ = swe.calc_ut(jd_ut, planet_id, calc_flags)
+        pdata = _format_sidereal_position(
+            sidereal_longitude=float(xx[0]) % 360.0,
+            lagna_rashi_index=lagna_rashi_index,
+            speed_lon=float(xx[3]),
+            is_node=False,
+        )
+        pdata["vedic_name"] = vedic_name
+        outer_planets[english_name] = pdata
+
     moon_data = planets["Moon"]
     sun_data = planets["Sun"]
 
-    return {
+    kundli = {
         "name": name.strip() if name else None,
+        "gender": gender.strip() if gender else None,
         "birth_details": {
             "dob": local_dt.strftime("%Y-%m-%d"),
             "time": local_dt.strftime("%H:%M:%S"),
@@ -420,4 +442,6 @@ def calculate_kundli(
         },
         "ascendant": ascendant_data,
         "planets": planets,
+        "outer_planets": outer_planets,
     }
+    return enrich_kundli_report(kundli, utc_dt)

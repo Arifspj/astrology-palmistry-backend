@@ -54,6 +54,7 @@ class KundliRequest(BaseModel):
     time: str = Field(..., description="24-hour HH:MM or HH:MM:SS", examples=["14:30"])
     city: str = Field(..., examples=["Patna"])
     country: str = Field(..., examples=["India"])
+    gender: Optional[str] = Field(default=None, examples=["Female"])
     include_ai_reading: bool = Field(
         default=True,
         description="Set false to fetch only the Vedic planetary calculations.",
@@ -126,6 +127,7 @@ def kundli_endpoint(request: KundliRequest) -> dict[str, object]:
             city=request.city,
             country=request.country,
             name=request.name,
+            gender=request.gender,
             latitude=request.latitude,
             longitude=request.longitude,
             tz_name=request.timezone,

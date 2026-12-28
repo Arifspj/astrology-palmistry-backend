@@ -27,32 +27,6 @@
     Ketu: "Ke",
   };
 
-  // Verified output for 15 August 1998, 14:30 IST, Patna, India (Lahiri Ayanamsa).
-  const SAMPLE_KUNDLI = {
-    name: "Sample Native",
-    birth_details: { dob: "1998-08-15", time: "14:30:00", local_datetime: "1998-08-15T14:30:00+05:30" },
-    location: { city: "Patna", country: "India", latitude: 25.594095, longitude: 85.137565, timezone: "Asia/Kolkata" },
-    ayanamsa: { system: "Lahiri (SIDM_LAHIRI)", value_degrees: 23.837812 },
-    summary: {
-      lagna: "Scorpio (Vrishchika)",
-      chandra_rashi: "Taurus (Vrishabha)",
-      janma_nakshatra: "Krittika (Pada 3)",
-      surya_rashi: "Cancer (Karka)",
-    },
-    ascendant: { rashi_index: 8, rashi: "Scorpio", rashi_vedic: "Vrishchika", rashi_lord: "Mars", degree_dms: `28°40'27.4"`, nakshatra: "Jyeshtha", pada: 4, house: 1, retrograde: false, vedic_name: "Lagna" },
-    planets: {
-      Sun: { rashi_index: 4, rashi: "Cancer", rashi_vedic: "Karka", degree_dms: `28°30'18.8"`, nakshatra: "Ashlesha", pada: 4, house: 9, retrograde: false, vedic_name: "Surya" },
-      Moon: { rashi_index: 2, rashi: "Taurus", rashi_vedic: "Vrishabha", degree_dms: `05°43'06.3"`, nakshatra: "Krittika", pada: 3, house: 7, retrograde: false, vedic_name: "Chandra" },
-      Mars: { rashi_index: 4, rashi: "Cancer", rashi_vedic: "Karka", degree_dms: `02°39'15.6"`, nakshatra: "Punarvasu", pada: 4, house: 9, retrograde: false, vedic_name: "Mangal" },
-      Mercury: { rashi_index: 4, rashi: "Cancer", rashi_vedic: "Karka", degree_dms: `26°03'48.5"`, nakshatra: "Ashlesha", pada: 3, house: 9, retrograde: true, vedic_name: "Budha" },
-      Jupiter: { rashi_index: 12, rashi: "Pisces", rashi_vedic: "Meena", degree_dms: `02°56'44.7"`, nakshatra: "Purva Bhadrapada", pada: 4, house: 5, retrograde: true, vedic_name: "Guru" },
-      Venus: { rashi_index: 4, rashi: "Cancer", rashi_vedic: "Karka", degree_dms: `08°35'25.4"`, nakshatra: "Pushya", pada: 2, house: 9, retrograde: false, vedic_name: "Shukra" },
-      Saturn: { rashi_index: 1, rashi: "Aries", rashi_vedic: "Mesha", degree_dms: `09°47'32.6"`, nakshatra: "Ashwini", pada: 3, house: 6, retrograde: false, vedic_name: "Shani" },
-      Rahu: { rashi_index: 5, rashi: "Leo", rashi_vedic: "Simha", degree_dms: `07°54'07.3"`, nakshatra: "Magha", pada: 3, house: 10, retrograde: true, vedic_name: "Rahu" },
-      Ketu: { rashi_index: 11, rashi: "Aquarius", rashi_vedic: "Kumbha", degree_dms: `07°54'07.3"`, nakshatra: "Shatabhisha", pada: 1, house: 4, retrograde: true, vedic_name: "Ketu" },
-    },
-  };
-
   // Authentic North Indian Diamond geometry (400x400), anti-clockwise houses 1..12.
   const HOUSE_GEOMETRY = [
     { house: 1, points: "200,0 300,100 200,200 100,100", numPos: [200, 174], center: [200, 96] },
@@ -69,22 +43,375 @@
     { house: 12, points: "200,0 400,0 300,100", numPos: [300, 82], center: [300, 38] },
   ];
 
+  const PREDICTION_SECTIONS = [
+    "Health",
+    "Emotion",
+    "Luck",
+    "Profession",
+    "Personal Life",
+    "Travel",
+  ];
+
+  const STORAGE_KEY = "jyotish_saved_kundlis_v1";
+  const SIDEBAR_PREF_KEY = "jyotish_sidebar_collapsed";
   const SVG_NS = "http://www.w3.org/2000/svg";
-  let currentData = SAMPLE_KUNDLI;
+
+  let savedKundlis = loadSavedKundlis();
+  let activeRecordId = null;
+  let currentData = null;
+  let currentPredictionText = "";
   let selectedHouse = 1;
+  let chartMode = "lagna"; // lagna | moon
+  let expandedMahadasha = null;
+  let renamingId = null;
   let selectedPalmFile = null;
 
   const $ = (id) => document.getElementById(id);
 
+  // ---------------------------------------------------------------------------
+  // Utilities
+  // ---------------------------------------------------------------------------
+  function escapeHtml(text) {
+    return String(text ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function renderSimpleMarkdown(text) {
+    return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  }
+
   function createSvgEl(tag, attrs = {}) {
     const el = document.createElementNS(SVG_NS, tag);
-    for (const [key, val] of Object.entries(attrs)) {
-      el.setAttribute(key, String(val));
+    for (const [k, v] of Object.entries(attrs)) {
+      el.setAttribute(k, String(v));
     }
     return el;
   }
 
-  function renderSummary(data) {
+  function formatDisplayDate(iso) {
+    if (!iso || !iso.includes("-")) return iso || "";
+    const [y, m, d] = iso.split("-");
+    return `${d}/${m}/${y}`;
+  }
+
+  async function fetchWithTimeout(url, options, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function makeId() {
+    return `k_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Local Storage Sidebar Persistence (Chat-style Saved Kundlis)
+  // ---------------------------------------------------------------------------
+  function loadSavedKundlis() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function persistSavedKundlis() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedKundlis));
+    } catch {
+      // Ignore quota errors silently
+    }
+  }
+
+  function upsertSavedKundli(planetaryData, aiText = "", existingId = null) {
+    const now = Date.now();
+    if (existingId) {
+      const idx = savedKundlis.findIndex((item) => item.id === existingId);
+      if (idx !== -1) {
+        savedKundlis[idx] = {
+          ...savedKundlis[idx],
+          planetary_data: planetaryData,
+          prediction: aiText || savedKundlis[idx].prediction || "",
+          updatedAt: now,
+        };
+        persistSavedKundlis();
+        renderSidebar();
+        return existingId;
+      }
+    }
+
+    const record = {
+      id: makeId(),
+      title: planetaryData.name || "Untitled Kundli",
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+      planetary_data: planetaryData,
+      prediction: aiText || "",
+    };
+    savedKundlis.unshift(record);
+    activeRecordId = record.id;
+    persistSavedKundlis();
+    renderSidebar();
+    return record.id;
+  }
+
+  function renderSidebar() {
+    const listEl = $("sidebar-list");
+    const query = ($("sidebar-search").value || "").trim().toLowerCase();
+
+    const filtered = savedKundlis.filter((item) => {
+      if (!query) return true;
+      const d = item.planetary_data || {};
+      const hay = [
+        item.title,
+        d.name,
+        d.location && d.location.city,
+        d.summary && d.summary.lagna,
+        d.summary && d.summary.chandra_rashi,
+        d.birth_details && d.birth_details.dob,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(query);
+    });
+
+    const pinned = filtered.filter((x) => x.pinned).sort((a, b) => b.updatedAt - a.updatedAt);
+    const recent = filtered.filter((x) => !x.pinned).sort((a, b) => b.updatedAt - a.updatedAt);
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<p class="muted-xs" style="padding:12px 6px; text-align:center;">${
+        query ? "No matching Kundlis found." : "No saved Kundlis yet. Generate one to save it here."
+      }</p>`;
+      return;
+    }
+
+    const renderGroup = (label, items) => {
+      if (!items.length) return "";
+      return `
+        <div class="sidebar-group-label">${label}</div>
+        ${items
+          .map((item) => {
+            const d = item.planetary_data || {};
+            const isActive = item.id === activeRecordId;
+            const meta = `${formatDisplayDate(d.birth_details && d.birth_details.dob)} · ${
+              (d.location && d.location.city) || ""
+            }`;
+            if (renamingId === item.id) {
+              return `
+                <div class="saved-item${isActive ? " is-active" : ""}" data-id="${escapeHtml(item.id)}">
+                  <input class="rename-input" type="text" value="${escapeHtml(item.title)}" data-rename-input="${escapeHtml(item.id)}" />
+                </div>`;
+            }
+            return `
+              <div class="saved-item${isActive ? " is-active" : ""}" data-select-id="${escapeHtml(item.id)}">
+                <div class="saved-item-top">
+                  <span class="saved-item-name" title="${escapeHtml(item.title)}">${item.pinned ? "📌 " : ""}${escapeHtml(item.title)}</span>
+                  <div class="saved-item-actions">
+                    <button type="button" class="mini-action-btn${item.pinned ? " is-pinned" : ""}" data-pin-id="${escapeHtml(item.id)}" title="${item.pinned ? "Unpin" : "Pin"}">${item.pinned ? "Unpin" : "Pin"}</button>
+                    <button type="button" class="mini-action-btn" data-rename-id="${escapeHtml(item.id)}" title="Rename">Rename</button>
+                    <button type="button" class="mini-action-btn is-danger" data-delete-id="${escapeHtml(item.id)}" title="Delete">Del</button>
+                  </div>
+                </div>
+                <span class="saved-item-meta">${escapeHtml(meta)}</span>
+              </div>`;
+          })
+          .join("")}
+      `;
+    };
+
+    listEl.innerHTML = renderGroup("Pinned", pinned) + renderGroup("Recent", recent);
+
+    // Wire events
+    listEl.querySelectorAll("[data-select-id]").forEach((el) => {
+      el.addEventListener("click", (ev) => {
+        if (ev.target.closest("button")) return;
+        const id = el.getAttribute("data-select-id");
+        loadSavedRecordIntoView(id);
+      });
+    });
+
+    listEl.querySelectorAll("[data-pin-id]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const id = btn.getAttribute("data-pin-id");
+        const rec = savedKundlis.find((x) => x.id === id);
+        if (rec) {
+          rec.pinned = !rec.pinned;
+          persistSavedKundlis();
+          renderSidebar();
+        }
+      });
+    });
+
+    listEl.querySelectorAll("[data-rename-id]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        renamingId = btn.getAttribute("data-rename-id");
+        renderSidebar();
+        const input = listEl.querySelector(`[data-rename-input="${renamingId}"]`);
+        if (input) {
+          input.focus();
+          input.select();
+        }
+      });
+    });
+
+    listEl.querySelectorAll("[data-rename-input]").forEach((input) => {
+      const commitRename = () => {
+        const id = input.getAttribute("data-rename-input");
+        const newName = input.value.trim();
+        const rec = savedKundlis.find((x) => x.id === id);
+        if (rec && newName) {
+          rec.title = newName;
+          if (rec.planetary_data) rec.planetary_data.name = newName;
+          rec.updatedAt = Date.now();
+          persistSavedKundlis();
+          if (activeRecordId === id && currentData) {
+            currentData.name = newName;
+            $("report-title").textContent = `${newName} · Kundli Report`;
+          }
+        }
+        renamingId = null;
+        renderSidebar();
+      };
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commitRename();
+        } else if (e.key === "Escape") {
+          renamingId = null;
+          renderSidebar();
+        }
+      });
+      input.addEventListener("blur", commitRename);
+    });
+
+    listEl.querySelectorAll("[data-delete-id]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const id = btn.getAttribute("data-delete-id");
+        const rec = savedKundlis.find((x) => x.id === id);
+        if (!rec) return;
+        if (!window.confirm(`Delete saved Kundli "${rec.title}"?`)) return;
+        savedKundlis = savedKundlis.filter((x) => x.id !== id);
+        persistSavedKundlis();
+        if (activeRecordId === id) {
+          activeRecordId = savedKundlis[0] ? savedKundlis[0].id : null;
+          if (activeRecordId) {
+            loadSavedRecordIntoView(activeRecordId);
+          }
+        }
+        renderSidebar();
+      });
+    });
+  }
+
+  function loadSavedRecordIntoView(id) {
+    const rec = savedKundlis.find((x) => x.id === id);
+    if (!rec || !rec.planetary_data) return;
+    activeRecordId = id;
+    currentPredictionText = rec.prediction || "";
+
+    const d = rec.planetary_data;
+    $("input-name").value = d.name || rec.title || "";
+    if (d.birth_details) {
+      $("input-dob").value = d.birth_details.dob || "";
+      $("input-time").value = (d.birth_details.time || "").slice(0, 5);
+    }
+    if (d.location) {
+      $("input-city").value = d.location.city || "";
+      $("input-country").value = d.location.country || "India";
+    }
+    $("input-gender").value = d.gender || "";
+
+    switchTab("kundli");
+    renderFullReport(d);
+    if (currentPredictionText) {
+      $("kundli-ai-badge").textContent = "Saved";
+      renderPredictionsFromText(currentPredictionText);
+    } else {
+      $("kundli-ai-badge").textContent = "Not generated";
+      renderDefaultPredictions(d);
+    }
+    renderSidebar();
+    closeSidebarOnMobile();
+  }
+
+  // Sidebar collapse / mobile drawer
+  function isMobileViewport() {
+    return window.matchMedia("(max-width: 780px)").matches;
+  }
+
+  function setSidebarCollapsed(collapsed) {
+    const frame = $("app-frame");
+    const backdrop = $("sidebar-backdrop");
+    frame.classList.toggle("sidebar-collapsed", collapsed);
+    $("sidebar-toggle-btn").setAttribute("aria-expanded", String(!collapsed));
+    backdrop.hidden = collapsed || !isMobileViewport();
+    if (!isMobileViewport()) {
+      try {
+        localStorage.setItem(SIDEBAR_PREF_KEY, collapsed ? "1" : "0");
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  function closeSidebarOnMobile() {
+    if (isMobileViewport()) {
+      setSidebarCollapsed(true);
+    }
+  }
+
+  $("sidebar-toggle-btn").addEventListener("click", () => {
+    const isCollapsed = $("app-frame").classList.contains("sidebar-collapsed");
+    setSidebarCollapsed(!isCollapsed);
+  });
+  $("sidebar-close-btn").addEventListener("click", () => setSidebarCollapsed(true));
+  $("sidebar-backdrop").addEventListener("click", () => setSidebarCollapsed(true));
+  $("sidebar-search").addEventListener("input", renderSidebar);
+
+  $("new-kundli-btn").addEventListener("click", () => {
+    activeRecordId = null;
+    $("input-name").value = "";
+    $("input-dob").value = "";
+    $("input-time").value = "";
+    $("input-city").value = "";
+    $("input-country").value = "India";
+    $("input-gender").value = "";
+    $("input-lat").value = "";
+    $("input-lon").value = "";
+    $("input-tz").value = "";
+    $("kundli-feedback").textContent = "Enter birth details to generate a new Kundli.";
+    switchTab("kundli");
+    renderSidebar();
+    closeSidebarOnMobile();
+    $("input-name").focus();
+  });
+
+  // Initialize sidebar default state
+  if (isMobileViewport()) {
+    setSidebarCollapsed(true);
+  } else {
+    const savedPref = localStorage.getItem(SIDEBAR_PREF_KEY);
+    setSidebarCollapsed(savedPref === "1");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Renderers for 7 Report Sections
+  // ---------------------------------------------------------------------------
+  function renderSummaryStrip(data) {
     const strip = $("summary-strip");
     const items = [
       ["Lagna", data.summary.lagna],
@@ -94,18 +421,185 @@
     ];
     strip.innerHTML = items
       .map(
-        ([label, value]) =>
-          `<div class="summary-item"><span class="summary-label">${label}</span><span class="summary-value">${value}</span></div>`
+        ([label, val]) =>
+          `<div class="summary-item"><span class="summary-label">${label}</span><span class="summary-value">${escapeHtml(val)}</span></div>`
       )
       .join("");
   }
 
-  function groupPlanetsByHouse(data) {
+  function renderKvRows(entries) {
+    return entries
+      .map(
+        ([k, v]) =>
+          `<div class="kv-row"><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v || "—")}</dd></div>`
+      )
+      .join("");
+  }
+
+  function renderBasicDetails(data) {
+    const bd = data.birth_details || {};
+    const loc = data.location || {};
+    const p = data.panchang || {};
+    const num = data.numerology || {};
+
+    $("basic-profile-list").innerHTML = renderKvRows([
+      ["Name", data.name || "Native"],
+      ["Birth Date & Time", `${formatDisplayDate(bd.dob)} | ${(bd.time || "").slice(0, 5)}`],
+      ["Birth Place", `${loc.city || ""}, ${loc.country || ""}`],
+      ["Gender", data.gender || "Not specified"],
+      ["Ascendant (Lagna)", data.summary.lagna],
+      ["Moon Sign (Rashi)", data.summary.chandra_rashi],
+      ["Nakshatra & Charan", `${p.nakshatra || data.planets.Moon.nakshatra} (Pada ${p.charan || data.planets.Moon.pada})`],
+      ["Ayanamsa", `Lahiri ${Number(data.ayanamsa.value_degrees).toFixed(4)}°`],
+    ]);
+
+    $("numerology-list").innerHTML = renderKvRows([
+      ["Radical Number (Moolank)", num.radical_number],
+      ["Destiny Number (Bhagyank)", num.destiny_number],
+      ["Name Number", num.name_number],
+      ["Radical Ruler", num.radical_ruler],
+      ["Friendly / Neutral / Evil", `${num.friendly_number || "—"} | ${num.neutral_number || "—"} | ${num.evil_number || "—"}`],
+      ["Lucky Day", num.lucky_day],
+      ["Lucky Color", num.lucky_color],
+      ["Lucky God", num.lucky_god],
+      ["Lucky Stone", num.lucky_stone],
+      ["Lucky Substone", num.lucky_substone],
+      ["Lucky Metal", num.lucky_metal],
+      ["Lucky Mantra", num.lucky_mantra],
+    ]);
+
+    const panchangItems = [
+      ["Tithi", p.tithi],
+      ["Yog", p.yog],
+      ["Karan", p.karan],
+      ["Nakshatra Lord", p.nakshatra_lord],
+      ["Sign Lord", p.sign_lord],
+      ["Name Alphabet", p.name_alphabet],
+      ["Tatva", p.tatva],
+      ["Paya", p.paya],
+      ["Varna", p.varna],
+      ["Gan", p.gan],
+      ["Nadi", p.nadi],
+      ["Yoni", p.yoni],
+      ["Vashya", p.vashya],
+      ["Yunja", p.yunja],
+      ["Charan", p.charan],
+    ];
+    $("panchang-list").innerHTML = panchangItems
+      .map(
+        ([k, v]) =>
+          `<div class="kv-cell"><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v ?? "—")}</dd></div>`
+      )
+      .join("");
+  }
+
+  function renderDefaultPredictions(data) {
+    const cardsEl = $("predictions-cards");
+    $("predictions-raw-wrap").hidden = true;
+    if (!data) {
+      cardsEl.innerHTML = `<div class="pred-card"><h4>Ready</h4><p>Generate a Kundli report to view concise Hinglish predictions across Health, Emotion, Luck, Profession, Personal Life, and Travel.</p></div>`;
+      return;
+    }
+    const items = [
+      ["Health", `Lagna ${data.summary.lagna} ke hisaab se regular sleep aur hydration energy high rakhenge.`],
+      ["Emotion", `Chandra Rashi ${data.summary.chandra_rashi} (${data.summary.janma_nakshatra}) se mindset steady aur intuitive rehta hai.`],
+      ["Luck", `Current Dasha (${(data.dasha && data.dasha.current.mahadasha.planet) || "—"}) aur planetary yogas patience se opportunities denge.`],
+      ["Profession", `House 10 aur Mercury/Saturn placement consistent skill-building aur planning se growth dete hain.`],
+      ["Personal Life", `Clear aur warm communication se family aur close relationships mein harmony bani rahegi.`],
+      ["Travel", `Short/long trips se pehle proper planning aur timing check karna beneficial rahega.`],
+    ];
+    cardsEl.innerHTML = items
+      .map(([title, text]) => `<div class="pred-card"><h4>${escapeHtml(title)}</h4><p>${escapeHtml(text)}</p></div>`)
+      .join("");
+  }
+
+  function parsePredictionSections(rawText) {
+    const result = {};
+    const regex = /\*\*\s*(Health|Emotion|Luck|Profession|Personal Life|Travel)\s*:?\s*\*\*\s*:?\s*/gi;
+    const matches = [...rawText.matchAll(regex)];
+    if (matches.length === 0) return null;
+
+    for (let i = 0; i < matches.length; i++) {
+      const titleRaw = matches[i][1].toLowerCase();
+      const canonical = PREDICTION_SECTIONS.find((s) => s.toLowerCase() === titleRaw) || matches[i][1];
+      const start = matches[i].index + matches[i][0].length;
+      const end = i + 1 < matches.length ? matches[i + 1].index : rawText.length;
+      let chunk = rawText.slice(start, end).trim();
+      if (i === matches.length - 1) {
+        chunk = chunk.replace(/\n\s*Note:.*$/is, "").trim();
+      }
+      result[canonical] = chunk;
+    }
+    return result;
+  }
+
+  function renderPredictionsFromText(rawText) {
+    const cardsEl = $("predictions-cards");
+    const rawWrap = $("predictions-raw-wrap");
+    const parsed = parsePredictionSections(rawText);
+
+    if (parsed && Object.keys(parsed).length >= 2) {
+      cardsEl.innerHTML = PREDICTION_SECTIONS.filter((k) => parsed[k])
+        .map(
+          (title) =>
+            `<div class="pred-card"><h4>${escapeHtml(title)}</h4><p>${renderSimpleMarkdown(parsed[title])}</p></div>`
+        )
+        .join("");
+
+      const noteMatch = rawText.match(/Note:\s*(.+)$/im);
+      if (noteMatch) {
+        rawWrap.hidden = false;
+        $("kundli-reading-body").innerHTML = `<p class="muted-xs">${escapeHtml(noteMatch[0])}</p>`;
+      } else {
+        rawWrap.hidden = true;
+      }
+    } else {
+      cardsEl.innerHTML = "";
+      rawWrap.hidden = false;
+      $("kundli-reading-body").innerHTML = renderSimpleMarkdown(rawText);
+    }
+  }
+
+  function renderPlanetTable(data) {
+    const rows = [
+      ...Object.entries(data.planets || {}).map(([name, p]) => [name, p, false]),
+      ...Object.entries(data.outer_planets || {}).map(([name, p]) => [name, p, true]),
+      ["Ascendant", data.ascendant, false],
+    ];
+    $("planet-table-body").innerHTML = rows
+      .map(
+        ([name, p, isOuter]) => `
+        <tr class="${isOuter ? "is-outer" : ""}">
+          <td><strong>${escapeHtml(name)}</strong></td>
+          <td>${p.retrograde ? `<span class="retro-pill">R</span>` : "-"}</td>
+          <td>${escapeHtml(p.rashi)}</td>
+          <td>${escapeHtml(p.rashi_lord || "—")}</td>
+          <td><code>${Number(p.degree_in_rashi).toFixed(2)}°</code></td>
+          <td>${escapeHtml(p.nakshatra)} (P${p.pada})</td>
+          <td>${escapeHtml(p.nakshatra_lord || "—")}</td>
+          <td>${p.house}</td>
+        </tr>`
+      )
+      .join("");
+  }
+
+  function getRefRashiIndex(data) {
+    return chartMode === "moon" ? data.planets.Moon.rashi_index : data.ascendant.rashi_index;
+  }
+
+  function groupPlanetsForChart(data) {
+    const refIdx = getRefRashiIndex(data);
     const map = {};
     for (let h = 1; h <= 12; h++) map[h] = [];
-    map[1].push({ name: "Ascendant", ...data.ascendant });
-    for (const [name, pdata] of Object.entries(data.planets)) {
-      map[pdata.house].push({ name, ...pdata });
+
+    const addBody = (name, p) => {
+      const house = ((p.rashi_index - refIdx + 12) % 12) + 1;
+      map[house].push({ name, ...p, displayHouse: house });
+    };
+
+    addBody("Ascendant", data.ascendant);
+    for (const [name, p] of Object.entries(data.planets)) {
+      addBody(name, p);
     }
     return map;
   }
@@ -113,10 +607,12 @@
   function renderNorthIndianChart(data) {
     const svg = $("kundli-svg");
     svg.innerHTML = "";
-    const lagnaIdx = data.ascendant.rashi_index; // 1..12
-    const housePlanets = groupPlanetsByHouse(data);
+    const refIdx = getRefRashiIndex(data);
+    const housePlanets = groupPlanetsForChart(data);
 
-    // Outer frame border
+    $("chart-title").textContent =
+      chartMode === "moon" ? "North Indian Moon (Chandra) Chart" : "North Indian Lagna Chart";
+
     svg.appendChild(
       createSvgEl("rect", {
         x: 0,
@@ -130,7 +626,7 @@
     );
 
     HOUSE_GEOMETRY.forEach(({ house, points, numPos, center }) => {
-      const rashiNum = ((lagnaIdx - 1 + (house - 1)) % 12) + 1;
+      const rashiNum = ((refIdx - 1 + (house - 1)) % 12) + 1;
       const poly = createSvgEl("polygon", {
         points,
         class: `house-poly${house === selectedHouse ? " is-selected" : ""}`,
@@ -156,7 +652,6 @@
       const occupants = housePlanets[house] || [];
       if (occupants.length > 0) {
         const lineHeight = 16;
-        // Group planets in rows of 2 if crowded (e.g. 4 planets in House 9).
         const rows = [];
         for (let i = 0; i < occupants.length; i += 2) {
           rows.push(occupants.slice(i, i + 2));
@@ -181,17 +676,17 @@
   }
 
   function renderHouseInspector(data, house) {
-    const lagnaIdx = data.ascendant.rashi_index;
-    const rashiNum = ((lagnaIdx - 1 + (house - 1)) % 12) + 1;
+    const refIdx = getRefRashiIndex(data);
+    const rashiNum = ((refIdx - 1 + (house - 1)) % 12) + 1;
     const [rashiEn, rashiVedic, rashiLord] = RASHIS[rashiNum - 1];
-    const occupants = groupPlanetsByHouse(data)[house] || [];
+    const occupants = groupPlanetsForChart(data)[house] || [];
 
-    $("inspector-title").textContent = `House ${house}${house === 1 ? " · Lagna" : ""}`;
+    $("inspector-title").textContent = `House ${house}${house === 1 ? (chartMode === "moon" ? " · Chandra" : " · Lagna") : ""}`;
     $("inspector-rashi").textContent = `${rashiEn} (${rashiVedic}) · Sign #${rashiNum} · Lord: ${rashiLord}`;
 
     const list = $("inspector-planets");
     if (occupants.length === 0) {
-      list.innerHTML = `<li><span class="muted-copy">No planets placed here. Ruled by <strong>${rashiLord}</strong>.</span></li>`;
+      list.innerHTML = `<li><span class="muted-copy">No planets placed here. Ruled by <strong>${escapeHtml(rashiLord)}</strong>.</span></li>`;
       return;
     }
 
@@ -199,42 +694,193 @@
       .map(
         (p) => `
         <li>
-          <strong>${p.name}</strong> (${p.vedic_name})${p.retrograde ? `<span class="retro-pill">R</span>` : ""}
-          <span class="inspector-meta">${p.degree_dms} · ${p.nakshatra} (Pada ${p.pada})</span>
+          <strong>${escapeHtml(p.name)}</strong> (${escapeHtml(p.vedic_name)})${p.retrograde ? ` <span class="retro-pill">R</span>` : ""}
+          <span class="inspector-meta">${escapeHtml(p.degree_dms)} · ${escapeHtml(p.nakshatra)} (Pada ${p.pada})</span>
         </li>`
       )
       .join("");
   }
 
-  function renderPlanetTable(data) {
-    const rows = [["Ascendant", data.ascendant], ...Object.entries(data.planets)];
-    $("planet-table-body").innerHTML = rows
-      .map(
-        ([name, p]) => `
-        <tr>
-          <td><strong>${name}</strong> <span class="muted-copy">(${p.vedic_name})</span>${p.retrograde ? `<span class="retro-pill">R</span>` : ""}</td>
-          <td>${p.rashi} (${p.rashi_vedic})</td>
-          <td><code>${p.degree_dms}</code></td>
-          <td>${p.nakshatra} (P${p.pada})</td>
-          <td>House ${p.house}</td>
-        </tr>`
-      )
+  function renderDoshas(data) {
+    const doshas = data.doshas || {};
+    const ordered = [doshas.manglik, doshas.kalsarpa, doshas.sadhesati, doshas.pitra].filter(Boolean);
+    $("dosha-cards").innerHTML = ordered
+      .map((d) => {
+        const badgeCls =
+          d.level === "none" ? "is-none" : d.level === "mild" ? "is-mild" : "is-present";
+        const extra = [];
+        if (d.type) extra.push(`<p class="muted-xs"><strong>Type:</strong> ${escapeHtml(d.type)} Kaal Sarp</p>`);
+        if (d.cancellations && d.cancellations.length) {
+          extra.push(
+            `<ul class="dosha-list">${d.cancellations.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>`
+          );
+        }
+        if (d.note) extra.push(`<p class="muted-xs">${escapeHtml(d.note)}</p>`);
+        return `
+          <article class="dosha-card">
+            <div class="panel-head" style="margin-bottom:4px;">
+              <h3>${escapeHtml(d.title)}</h3>
+              <span class="status-badge ${badgeCls}">${escapeHtml(d.status)}</span>
+            </div>
+            <p class="muted-copy">${escapeHtml(d.summary)}</p>
+            ${extra.join("")}
+          </article>`;
+      })
       .join("");
   }
 
-  function renderKundliView(data, subtitleText) {
+  function renderDasha(data) {
+    const dasha = data.dasha;
+    if (!dasha) return;
+    const cur = dasha.current || {};
+    $("current-dasha-strip").innerHTML = [
+      ["Mahadasha", cur.mahadasha, true],
+      ["Antardasha", cur.antardasha, false],
+      ["Pratyantardasha", cur.pratyantardasha, false],
+    ]
+      .filter(([, obj]) => Boolean(obj))
+      .map(
+        ([label, obj, isPrimary]) => `
+        <div class="dasha-pill-card${isPrimary ? " is-primary" : ""}">
+          <div class="dasha-level">${label}</div>
+          <div class="dasha-lord">${escapeHtml(obj.planet)}</div>
+          <div class="dasha-dates">${escapeHtml(obj.start)} → ${escapeHtml(obj.end)}</div>
+        </div>`
+      )
+      .join("");
+
+    const tbody = $("dasha-table-body");
+    const rows = [];
+    dasha.mahadashas.forEach((md) => {
+      const isExpanded = expandedMahadasha === md.planet;
+      rows.push(`
+        <tr class="dasha-row${md.is_current ? " is-current" : ""}" data-md="${escapeHtml(md.planet)}">
+          <td><strong>${escapeHtml(md.abbr)}</strong> · ${escapeHtml(md.planet)}${md.is_current ? " <span class=\"retro-pill\">NOW</span>" : ""}</td>
+          <td><code>${escapeHtml(md.start)}</code></td>
+          <td><code>${escapeHtml(md.end)}</code></td>
+          <td>${md.years} yrs ${isExpanded ? "▾" : "▸"}</td>
+        </tr>`);
+      if (isExpanded && md.antardashas) {
+        rows.push(`
+          <tr class="antar-drawer">
+            <td colspan="4">
+              <div class="antar-grid">
+                ${md.antardashas
+                  .map(
+                    (ad) => `
+                  <div class="antar-chip${ad.is_current ? " is-current" : ""}">
+                    <strong>${escapeHtml(md.abbr)}–${escapeHtml(ad.abbr)}</strong> (${escapeHtml(ad.planet)})<br/>
+                    <span class="muted-xs">${escapeHtml(ad.start.split(" ")[0])} → ${escapeHtml(ad.end.split(" ")[0])}</span>
+                  </div>`
+                  )
+                  .join("")}
+              </div>
+            </td>
+          </tr>`);
+      }
+    });
+    tbody.innerHTML = rows.join("");
+
+    tbody.querySelectorAll("[data-md]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const md = tr.getAttribute("data-md");
+        expandedMahadasha = expandedMahadasha === md ? null : md;
+        renderDasha(currentData);
+      });
+    });
+  }
+
+  function renderRemedies(data) {
+    const rem = data.remedies;
+    if (!rem) return;
+    $("remedy-gemstones").innerHTML = (rem.gemstones || [])
+      .map(
+        (g) => `
+        <div class="remedy-item">
+          <strong>${escapeHtml(g.gem)}</strong> — ${escapeHtml(g.role)} (${escapeHtml(g.planet)})<br/>
+          <span class="muted-xs">Substone: ${escapeHtml(g.substone)} · Metal: ${escapeHtml(g.metal)} · Finger: ${escapeHtml(g.finger)} · Day: ${escapeHtml(g.day)}</span>
+        </div>`
+      )
+      .join("");
+
+    $("remedy-rudraksha").innerHTML = (rem.rudraksha || [])
+      .map(
+        (r) => `
+        <div class="remedy-item">
+          <strong>${escapeHtml(r.mukhi)} Rudraksha</strong><br/>
+          <span class="muted-xs">${escapeHtml(r.purpose)}</span>
+        </div>`
+      )
+      .join("");
+
+    $("sadhesati-remedy-badge").textContent = rem.sadhesati.is_active ? "Active" : "Preventive";
+    $("sadhesati-remedy-summary").textContent = rem.sadhesati.summary;
+    $("sadhesati-remedy-tips").innerHTML = (rem.sadhesati.tips || [])
+      .map((t) => `<li>${escapeHtml(t)}</li>`)
+      .join("");
+    $("remedy-note").textContent = rem.general_note || "";
+  }
+
+  function renderFullReport(data) {
     currentData = data;
-    $("chart-title").textContent = `${data.name || "Native"} · Lagna Chart`;
-    if (subtitleText) {
-      $("chart-subtitle").textContent = subtitleText;
-    } else {
-      $("chart-subtitle").textContent = `${data.birth_details.dob}, ${data.birth_details.time.slice(0, 5)} · ${data.location.city}, ${data.location.country}`;
-    }
-    renderSummary(data);
+    const name = data.name || "Native";
+    $("report-title").textContent = `${name} · Kundli Report`;
+    $("report-subtitle").textContent = `${formatDisplayDate(data.birth_details.dob)}, ${(
+      data.birth_details.time || ""
+    ).slice(0, 5)} · ${data.location.city}, ${data.location.country}`;
+
+    renderSummaryStrip(data);
+    renderBasicDetails(data);
+    renderPlanetTable(data);
     renderNorthIndianChart(data);
     renderHouseInspector(data, selectedHouse);
-    renderPlanetTable(data);
+    renderDoshas(data);
+    renderDasha(data);
+    renderRemedies(data);
   }
+
+  // ---------------------------------------------------------------------------
+  // Navigation & Controls
+  // ---------------------------------------------------------------------------
+  function switchTab(target) {
+    const showKundli = target === "kundli";
+    $("tab-kundli").classList.toggle("is-active", showKundli);
+    $("tab-kundli").setAttribute("aria-selected", String(showKundli));
+    $("tab-palm").classList.toggle("is-active", !showKundli);
+    $("tab-palm").setAttribute("aria-selected", String(!showKundli));
+    $("panel-kundli").hidden = !showKundli;
+    $("panel-palm").hidden = showKundli;
+  }
+
+  function switchReportSection(sectionName) {
+    document.querySelectorAll(".report-tab").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.getAttribute("data-section") === sectionName);
+    });
+    document.querySelectorAll(".report-section").forEach((panel) => {
+      panel.hidden = panel.getAttribute("data-section-panel") !== sectionName;
+    });
+  }
+
+  $("tab-kundli").addEventListener("click", () => switchTab("kundli"));
+  $("tab-palm").addEventListener("click", () => switchTab("palm"));
+
+  document.querySelectorAll(".report-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchReportSection(btn.getAttribute("data-section")));
+  });
+
+  document.querySelectorAll("[data-chart-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      chartMode = btn.getAttribute("data-chart-mode");
+      document.querySelectorAll("[data-chart-mode]").forEach((b) => {
+        b.classList.toggle("is-active", b === btn);
+      });
+      if (currentData) {
+        selectedHouse = 1;
+        renderNorthIndianChart(currentData);
+        renderHouseInspector(currentData, 1);
+      }
+    });
+  });
 
   async function checkEngineStatus() {
     const chip = $("provider-status");
@@ -256,71 +902,64 @@
     }
   }
 
-  // Tabs
-  const tabKundli = $("tab-kundli");
-  const tabPalm = $("tab-palm");
-  const panelKundli = $("panel-kundli");
-  const panelPalm = $("panel-palm");
-
-  function switchTab(target) {
-    const showKundli = target === "kundli";
-    tabKundli.classList.toggle("is-active", showKundli);
-    tabKundli.setAttribute("aria-selected", String(showKundli));
-    tabPalm.classList.toggle("is-active", !showKundli);
-    tabPalm.setAttribute("aria-selected", String(!showKundli));
-    panelKundli.hidden = !showKundli;
-    panelPalm.hidden = showKundli;
-  }
-
-  tabKundli.addEventListener("click", () => switchTab("kundli"));
-  tabPalm.addEventListener("click", () => switchTab("palm"));
-
-  // Load sample
-  $("load-sample-btn").addEventListener("click", () => {
+  async function loadSampleChart(saveToSidebar = false) {
     $("input-name").value = "Sample Native";
     $("input-dob").value = "1998-08-15";
     $("input-time").value = "14:30";
     $("input-city").value = "Patna";
     $("input-country").value = "India";
+    $("input-gender").value = "Male";
     $("input-lat").value = "";
     $("input-lon").value = "";
     $("input-tz").value = "";
-    selectedHouse = 1;
-    renderKundliView(SAMPLE_KUNDLI, "Verified sample: 15 Aug 1998, 14:30 IST · Patna");
-    $("kundli-feedback").textContent = "Sample Kundli loaded.";
-  });
 
-  // Safe XSS-escaped markdown renderer for **bold** headings inside AI readings
-  function escapeHtml(text) {
-    return text
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
-  function renderSimpleMarkdown(text) {
-    return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-  }
-
-  // Helper: fetch with AbortController timeout so the UI never hangs forever
-  async function fetchWithTimeout(url, options, timeoutMs) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await fetch(url, { ...options, signal: controller.signal });
-    } finally {
-      clearTimeout(timer);
+      const res = await fetchWithTimeout(
+        "/api/kundli",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: "Sample Native",
+            dob: "1998-08-15",
+            time: "14:30",
+            city: "Patna",
+            country: "India",
+            gender: "Male",
+            latitude: 25.594095,
+            longitude: 85.137565,
+            timezone: "Asia/Kolkata",
+            include_ai_reading: false,
+          }),
+        },
+        15000
+      );
+      if (!res.ok) return;
+      const json = await res.json();
+      selectedHouse = 1;
+      expandedMahadasha = json.planetary_data.dasha.current.mahadasha.planet;
+      renderFullReport(json.planetary_data);
+      renderDefaultPredictions(json.planetary_data);
+      if (saveToSidebar) {
+        upsertSavedKundli(json.planetary_data, "", null);
+      }
+    } catch {
+      // Silent on offline preview
     }
   }
 
-  // Kundli submit: Phase 1 (instant chart) -> Phase 2 (live streaming AI reading)
+  $("load-sample-btn").addEventListener("click", () => {
+    loadSampleChart(false);
+    $("kundli-feedback").textContent = "Sample Kundli loaded.";
+  });
+
+  // ---------------------------------------------------------------------------
+  // Kundli Submit: Phase 1 (Instant 7-tab Report) -> Phase 2 (Streamed Predictions)
+  // ---------------------------------------------------------------------------
   $("kundli-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = $("submit-kundli");
     const feedback = $("kundli-feedback");
-    const body = $("kundli-reading-body");
     const badge = $("kundli-ai-badge");
     const wantAi = $("input-ai").checked;
 
@@ -330,6 +969,7 @@
       time: $("input-time").value,
       city: $("input-city").value.trim(),
       country: $("input-country").value.trim(),
+      gender: $("input-gender").value || null,
       include_ai_reading: false,
     };
 
@@ -343,10 +983,11 @@
     if (tzVal) payload.timezone = tzVal;
 
     btn.disabled = true;
-    btn.textContent = "Calculating chart...";
-    feedback.textContent = "Fetching coordinates & Vedic positions...";
+    btn.textContent = "Calculating report...";
+    feedback.textContent = "Calculating Vedic chart, Doshas & Dasha...";
 
     let planetaryData = null;
+    let savedId = null;
     try {
       const res = await fetchWithTimeout(
         "/api/kundli",
@@ -364,35 +1005,39 @@
 
       planetaryData = json.planetary_data;
       selectedHouse = 1;
-      renderKundliView(planetaryData);
-      feedback.textContent = "Chart ready!";
+      expandedMahadasha = planetaryData.dasha && planetaryData.dasha.current.mahadasha.planet;
+      renderFullReport(planetaryData);
+      renderDefaultPredictions(planetaryData);
+      savedId = upsertSavedKundli(planetaryData, "", null);
+      feedback.textContent = "Report ready & saved!";
     } catch (err) {
-      const msg = err.name === "AbortError"
-        ? "Location lookup timed out (25s). Try entering Latitude/Longitude manually."
-        : err.message;
+      const msg =
+        err.name === "AbortError"
+          ? "Location lookup timed out (25s). Try entering Latitude/Longitude manually."
+          : err.message;
       feedback.textContent = `Error: ${msg}`;
       btn.disabled = false;
-      btn.textContent = "Generate Kundli & Chart";
+      btn.textContent = "Generate Kundli Report";
       return;
     }
 
     if (!wantAi) {
       badge.textContent = "Skipped";
-      body.innerHTML = `<p class="muted-copy">AI reading skipped. Chart and planetary table updated above.</p>`;
       btn.disabled = false;
-      btn.textContent = "Generate Kundli & Chart";
+      btn.textContent = "Generate Kundli Report";
       return;
     }
 
-    // Phase 2: stream Hinglish reading live so Cloudflare never times out at 100s
+    // Phase 2: Stream concise 6-category Hinglish predictions live
     const startTs = Date.now();
     badge.textContent = "Loading Ollama...";
-    body.innerHTML = `<p class="muted-copy">Chart ban gaya! Local Ollama se Hinglish reading aa rahi hai... (first run par model VRAM mein load hota hai, 15–45s lag sakte hain)</p>`;
-    btn.textContent = "Generating reading (0s)...";
+    btn.textContent = "Generating predictions (0s)...";
+    $("predictions-raw-wrap").hidden = false;
+    $("kundli-reading-body").innerHTML = `<p class="muted-copy">Generating crisp section-wise Hinglish predictions via local Ollama...</p>`;
 
     const elapsedTimer = setInterval(() => {
       const secs = Math.floor((Date.now() - startTs) / 1000);
-      btn.textContent = `Generating reading (${secs}s)...`;
+      btn.textContent = `Generating predictions (${secs}s)...`;
     }, 1000);
 
     try {
@@ -419,41 +1064,43 @@
         if (done) break;
         const chunk = decoder.decode(value, { stream: true });
         if (chunk) {
-          if (!fullText) {
-            badge.textContent = "ollama:llama3.1";
-          }
+          if (!fullText) badge.textContent = "ollama:llama3.1";
           fullText += chunk;
-          body.innerHTML = renderSimpleMarkdown(fullText);
+          renderPredictionsFromText(fullText);
         }
       }
 
-      if (!fullText.trim()) {
-        throw new Error("Ollama returned an empty response.");
-      }
+      if (!fullText.trim()) throw new Error("Ollama returned an empty response.");
 
       if (fullText.includes("[Ollama Error]")) {
         badge.textContent = "Ollama Error";
-        feedback.textContent = "Chart ready; Ollama error occurred.";
+        feedback.textContent = "Report saved; Ollama error occurred.";
       } else {
         const totalSecs = ((Date.now() - startTs) / 1000).toFixed(1);
         badge.textContent = `ollama:llama3.1 · ${totalSecs}s`;
-        feedback.textContent = `Kundli & Hinglish reading ready in ${totalSecs}s!`;
+        feedback.textContent = `Full Kundli & Predictions ready in ${totalSecs}s!`;
+        currentPredictionText = fullText;
+        upsertSavedKundli(planetaryData, fullText, savedId);
       }
     } catch (err) {
       badge.textContent = "Ollama Offline";
-      const msg = err.name === "AbortError"
-        ? "Ollama response timed out (150s). Check Colab GPU (`!ollama ps`) and retry."
-        : err.message;
-      body.innerHTML = `<p class="muted-copy">Kundli chart calculate ho gaya! AI reading fail hui — check karein ki Colab mein local Ollama running hai (<code>!ollama ps</code>).</p><p class="muted-copy" style="margin-top:8px;"><strong>Details:</strong> ${escapeHtml(msg)}</p>`;
-      feedback.textContent = "Chart ready; AI reading unavailable.";
+      const msg =
+        err.name === "AbortError"
+          ? "Ollama response timed out (150s). Check Colab GPU (`!ollama ps`)."
+          : err.message;
+      $("predictions-raw-wrap").hidden = false;
+      $("kundli-reading-body").innerHTML = `<p class="muted-copy">Full Kundli report ready hai! AI predictions ke liye local Ollama running hona zaroori hai.</p><p class="muted-xs" style="margin-top:6px;"><strong>Details:</strong> ${escapeHtml(msg)}</p>`;
+      feedback.textContent = "Report ready; AI predictions unavailable.";
     } finally {
       clearInterval(elapsedTimer);
       btn.disabled = false;
-      btn.textContent = "Generate Kundli & Chart";
+      btn.textContent = "Generate Kundli Report";
     }
   });
 
-  // Palm upload
+  // ---------------------------------------------------------------------------
+  // Palm Reading Upload
+  // ---------------------------------------------------------------------------
   const fileInput = $("palm-file-input");
   const dropZone = $("drop-zone");
   const fileNameChip = $("palm-file-name");
@@ -505,10 +1152,11 @@
     formData.append("file", selectedPalmFile);
 
     try {
-      const res = await fetch("/api/palm-reading?include_preview=true", {
-        method: "POST",
-        body: formData,
-      });
+      const res = await fetchWithTimeout(
+        "/api/palm-reading?include_preview=true",
+        { method: "POST", body: formData },
+        150000
+      );
       const json = await res.json();
 
       const enhancedUrl = json.enhanced_preview || (json.detail && json.detail.enhanced_preview);
@@ -519,12 +1167,12 @@
       if (!res.ok) {
         badge.textContent = "Ollama Offline";
         const msg = (json.detail && json.detail.message) || json.detail || `Error ${res.status}`;
-        body.innerHTML = `<p class="muted-copy">Palm image OpenCV se enhance ho gayi hai (right side preview dekhein), lekin AI reading ke liye local Ollama (<code>llama3.2-vision</code>) start hona zaroori hai.</p><p class="muted-copy" style="margin-top:8px;"><strong>Details:</strong> ${msg}</p>`;
+        body.innerHTML = `<p class="muted-copy">Palm image OpenCV se enhance ho gayi hai, lekin AI reading ke liye local Ollama (<code>llama3.2-vision</code>) running hona zaroori hai.</p><p class="muted-xs" style="margin-top:6px;"><strong>Details:</strong> ${escapeHtml(msg)}</p>`;
         feedback.textContent = "Enhanced preview ready; AI model offline.";
         return;
       }
 
-      badge.textContent = json.provider || "AI Ready";
+      badge.textContent = json.provider || "ollama:llama3.2-vision";
       body.innerHTML = renderSimpleMarkdown(json.reading);
       feedback.textContent = "Palm reading complete!";
     } catch (err) {
@@ -535,7 +1183,12 @@
     }
   });
 
-  // Initial render
-  renderKundliView(SAMPLE_KUNDLI, "Verified sample: 15 Aug 1998, 14:30 IST · Patna");
+  // Boot
+  renderSidebar();
   checkEngineStatus();
+  if (savedKundlis.length > 0) {
+    loadSavedRecordIntoView(savedKundlis[0].id);
+  } else {
+    loadSampleChart(true);
+  }
 })();

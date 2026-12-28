@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -17,8 +17,10 @@ from llm_service import (
     OLLAMA_GENERATE_URL,
     PALM_MODEL,
     OllamaServiceError,
+    check_ollama_health,
     generate_kundli_reading_with_meta,
     generate_palm_reading_with_meta,
+    stream_kundli_reading,
 )
 from palmistry_engine import preprocess_palm_image_to_base64
 
@@ -31,7 +33,7 @@ app = FastAPI(
         "FastAPI service combining Swiss Ephemeris Lahiri Ayanamsa Vedic calculations, "
         "OpenCV palm line enhancement, and 100% local Ollama Hinglish AI readings."
     ),
-    version="1.2.0",
+    version="1.3.0",
 )
 
 app.add_middleware(
@@ -70,6 +72,13 @@ class KundliRequest(BaseModel):
     )
 
 
+class KundliReadingRequest(BaseModel):
+    planetary_data: dict[str, Any] = Field(
+        ...,
+        description="Structured planetary JSON returned by POST /api/kundli.",
+    )
+
+
 @app.get("/", include_in_schema=False)
 def serve_ui():
     index_path = STATIC_DIR / "index.html"
@@ -80,16 +89,25 @@ def serve_ui():
 
 @app.get("/api/info")
 def api_info() -> dict[str, object]:
+    ollama_status = check_ollama_health()
     return {
         "service": "AI Astrology (Kundli) & Palmistry Backend",
         "status": "ok",
         "llm_provider": "ollama",
         "ollama_url": OLLAMA_GENERATE_URL,
+        "ollama_status": ollama_status,
         "models": {
             "kundli": KUNDLI_MODEL,
             "palmistry": PALM_MODEL,
         },
-        "endpoints": ["GET /", "POST /api/kundli", "POST /api/palm-reading", "GET /health"],
+        "endpoints": [
+            "GET /",
+            "POST /api/kundli",
+            "POST /api/kundli-reading",
+            "POST /api/kundli-reading/stream",
+            "POST /api/palm-reading",
+            "GET /health",
+        ],
     }
 
 
@@ -100,7 +118,7 @@ def health() -> dict[str, str]:
 
 @app.post("/api/kundli")
 def kundli_endpoint(request: KundliRequest) -> dict[str, object]:
-    """Calculate Vedic Kundli planetary positions and generate a Hinglish AI reading."""
+    """Calculate Vedic Kundli planetary positions and optionally generate a Hinglish AI reading."""
     try:
         planetary_data = calculate_kundli(
             dob=request.dob,
@@ -138,6 +156,41 @@ def kundli_endpoint(request: KundliRequest) -> dict[str, object]:
         "prediction": ai_reading,
         "ai_error": ai_error,
     }
+
+
+@app.post("/api/kundli-reading")
+def kundli_reading_endpoint(request: KundliReadingRequest) -> dict[str, object]:
+    """Generate a Hinglish AI reading from pre-calculated Kundli planetary data."""
+    try:
+        ai_reading, ai_provider = generate_kundli_reading_with_meta(request.planetary_data)
+    except OllamaServiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {
+        "ai_status": "ok",
+        "ai_provider": ai_provider,
+        "prediction": ai_reading,
+    }
+
+
+@app.post("/api/kundli-reading/stream")
+def kundli_reading_stream_endpoint(request: KundliReadingRequest) -> StreamingResponse:
+    """Stream Hinglish AI Kundli reading tokens live from local Ollama."""
+
+    def event_stream():
+        try:
+            for chunk in stream_kundli_reading(request.planetary_data):
+                yield chunk
+        except OllamaServiceError as exc:
+            yield f"\n\n[Ollama Error] {exc}"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.post("/api/palm-reading")
@@ -190,4 +243,3 @@ async def palm_reading_endpoint(
         "enhanced_preview": preview_url,
         "reading": reading,
     }
-

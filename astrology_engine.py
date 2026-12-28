@@ -72,34 +72,142 @@ PLANET_IDS: list[tuple[str, str, int]] = [
     ("Rahu", "Rahu", swe.MEAN_NODE),
 ]
 
-_GEOLOCATOR = Nominatim(user_agent="vedic_astrology_palmistry_backend/1.0", timeout=10)
+# Built-in fallback coordinates for common Indian cities (lat, lon, timezone)
+# Used automatically if Nominatim times out, rate-limits, or is blocked.
+INDIAN_CITY_COORDS: dict[str, tuple[float, float, str]] = {
+    "samastipur": (25.8629, 85.7811, "Asia/Kolkata"),
+    "patna": (25.5941, 85.1376, "Asia/Kolkata"),
+    "muzaffarpur": (26.1209, 85.3647, "Asia/Kolkata"),
+    "darbhanga": (26.1542, 85.8918, "Asia/Kolkata"),
+    "begusarai": (25.4182, 86.1272, "Asia/Kolkata"),
+    "gaya": (24.7914, 85.0002, "Asia/Kolkata"),
+    "bhagalpur": (25.2425, 86.9842, "Asia/Kolkata"),
+    "purnia": (25.7771, 87.4753, "Asia/Kolkata"),
+    "ranchi": (23.3441, 85.3096, "Asia/Kolkata"),
+    "jamshedpur": (22.8046, 86.2029, "Asia/Kolkata"),
+    "dhanbad": (23.7957, 86.4304, "Asia/Kolkata"),
+    "delhi": (28.6139, 77.2090, "Asia/Kolkata"),
+    "new delhi": (28.6139, 77.2090, "Asia/Kolkata"),
+    "noida": (28.5355, 77.3910, "Asia/Kolkata"),
+    "gurugram": (28.4595, 77.0266, "Asia/Kolkata"),
+    "gurgaon": (28.4595, 77.0266, "Asia/Kolkata"),
+    "ghaziabad": (28.6692, 77.4538, "Asia/Kolkata"),
+    "faridabad": (28.4089, 77.3178, "Asia/Kolkata"),
+    "mumbai": (19.0760, 72.8777, "Asia/Kolkata"),
+    "pune": (18.5204, 73.8567, "Asia/Kolkata"),
+    "nagpur": (21.1458, 79.0882, "Asia/Kolkata"),
+    "nashik": (19.9975, 73.7898, "Asia/Kolkata"),
+    "kolkata": (22.5726, 88.3639, "Asia/Kolkata"),
+    "calcutta": (22.5726, 88.3639, "Asia/Kolkata"),
+    "siliguri": (26.7271, 88.3953, "Asia/Kolkata"),
+    "bengaluru": (12.9716, 77.5946, "Asia/Kolkata"),
+    "bangalore": (12.9716, 77.5946, "Asia/Kolkata"),
+    "mysuru": (12.2958, 76.6394, "Asia/Kolkata"),
+    "hyderabad": (17.3850, 78.4867, "Asia/Kolkata"),
+    "chennai": (13.0827, 80.2707, "Asia/Kolkata"),
+    "coimbatore": (11.0168, 76.9558, "Asia/Kolkata"),
+    "kochi": (9.9312, 76.2673, "Asia/Kolkata"),
+    "thiruvananthapuram": (8.5241, 76.9366, "Asia/Kolkata"),
+    "ahmedabad": (23.0225, 72.5714, "Asia/Kolkata"),
+    "surat": (21.1702, 72.8311, "Asia/Kolkata"),
+    "vadodara": (22.3072, 73.1812, "Asia/Kolkata"),
+    "jaipur": (26.9124, 75.7873, "Asia/Kolkata"),
+    "jodhpur": (26.2389, 73.0243, "Asia/Kolkata"),
+    "udaipur": (24.5854, 73.7125, "Asia/Kolkata"),
+    "lucknow": (26.8467, 80.9462, "Asia/Kolkata"),
+    "kanpur": (26.4499, 80.3319, "Asia/Kolkata"),
+    "varanasi": (25.3176, 82.9739, "Asia/Kolkata"),
+    "banaras": (25.3176, 82.9739, "Asia/Kolkata"),
+    "prayagraj": (25.4358, 81.8463, "Asia/Kolkata"),
+    "allahabad": (25.4358, 81.8463, "Asia/Kolkata"),
+    "agra": (27.1767, 78.0081, "Asia/Kolkata"),
+    "gorakhpur": (26.7606, 83.3732, "Asia/Kolkata"),
+    "bhopal": (23.2599, 77.4126, "Asia/Kolkata"),
+    "indore": (22.7196, 75.8577, "Asia/Kolkata"),
+    "gwalior": (26.2183, 78.1828, "Asia/Kolkata"),
+    "chandigarh": (30.7333, 76.7794, "Asia/Kolkata"),
+    "amritsar": (31.6340, 74.8723, "Asia/Kolkata"),
+    "ludhiana": (30.9010, 75.8573, "Asia/Kolkata"),
+    "dehradun": (30.3165, 78.0322, "Asia/Kolkata"),
+    "haridwar": (29.9457, 78.1642, "Asia/Kolkata"),
+    "shimla": (31.1048, 77.1734, "Asia/Kolkata"),
+    "srinagar": (34.0837, 74.7973, "Asia/Kolkata"),
+    "guwahati": (26.1445, 91.7362, "Asia/Kolkata"),
+    "bhubaneswar": (20.2961, 85.8245, "Asia/Kolkata"),
+    "raipur": (21.2514, 81.6296, "Asia/Kolkata"),
+}
+
+_GEOLOCATOR = Nominatim(
+    user_agent="JyotishStudioVedicApp/1.3 (https://github.com/Arifspj/astrology-palmistry-backend)",
+    timeout=4,
+)
 _TIMEZONE_FINDER = TimezoneFinder() if TimezoneFinder is not None else None
 
 
-def get_location_details(city: str, country: str) -> dict[str, Any]:
-    """Fetch latitude, longitude, and IANA timezone from city and country using Nominatim."""
-    query = f"{city.strip()}, {country.strip()}"
-    try:
-        location = _GEOLOCATOR.geocode(query, addressdetails=True)
-    except GeopyError as exc:
-        raise RuntimeError(f"Geocoding request failed for '{query}': {exc}") from exc
-
-    if location is None:
-        raise ValueError(f"Could not find coordinates for location: '{query}'")
-
-    latitude = float(location.latitude)
-    longitude = float(location.longitude)
-    tz_name = resolve_timezone(latitude, longitude, country)
-
+def _lookup_fallback_city(city: str, country: str) -> Optional[dict[str, Any]]:
+    country_norm = country.strip().lower()
+    if country_norm not in {"india", "in", "bharat", ""}:
+        return None
+    city_norm = " ".join(city.strip().lower().split())
+    coords = INDIAN_CITY_COORDS.get(city_norm)
+    if coords is None:
+        return None
+    lat, lon, tz_name = coords
     return {
-        "query": query,
-        "display_name": location.address,
+        "query": f"{city.strip()}, {country.strip()}",
+        "display_name": f"{city.strip().title()}, India (built-in fallback)",
         "city": city.strip(),
-        "country": country.strip(),
-        "latitude": round(latitude, 6),
-        "longitude": round(longitude, 6),
+        "country": country.strip() or "India",
+        "latitude": round(lat, 6),
+        "longitude": round(lon, 6),
         "timezone": tz_name,
+        "source": "builtin_fallback",
     }
+
+
+def get_location_details(city: str, country: str) -> dict[str, Any]:
+    """Fetch latitude, longitude, and IANA timezone from city and country.
+
+    Tries Nominatim with a strict 4-second timeout first, and automatically falls
+    back to the built-in Indian city table if Nominatim times out or blocks requests.
+    """
+    query = f"{city.strip()}, {country.strip()}"
+    nominatim_error: Optional[str] = None
+
+    try:
+        location = _GEOLOCATOR.geocode(query, addressdetails=True, timeout=4)
+    except (GeopyError, OSError, TimeoutError) as exc:
+        location = None
+        nominatim_error = str(exc)
+
+    if location is not None:
+        latitude = float(location.latitude)
+        longitude = float(location.longitude)
+        tz_name = resolve_timezone(latitude, longitude, country)
+        return {
+            "query": query,
+            "display_name": location.address,
+            "city": city.strip(),
+            "country": country.strip(),
+            "latitude": round(latitude, 6),
+            "longitude": round(longitude, 6),
+            "timezone": tz_name,
+            "source": "nominatim",
+        }
+
+    fallback = _lookup_fallback_city(city, country)
+    if fallback is not None:
+        return fallback
+
+    if nominatim_error:
+        raise RuntimeError(
+            f"Geocoding timed out or failed for '{query}': {nominatim_error}. "
+            "Use Optional coordinates override (Latitude/Longitude) to continue."
+        )
+    raise ValueError(
+        f"Could not find coordinates for '{query}'. "
+        "Check the spelling or enter Latitude/Longitude manually."
+    )
 
 
 def resolve_timezone(latitude: float, longitude: float, country: str = "") -> str:

@@ -242,8 +242,15 @@
       const res = await fetch("/api/info");
       if (!res.ok) throw new Error();
       const info = await res.json();
-      chip.textContent = `Local Ollama · ${info.models.kundli}`;
-      chip.classList.add("is-ready");
+      const st = info.ollama_status;
+      if (st && st.reachable) {
+        const installed = (st.installed_models || []).length;
+        chip.textContent = `Ollama Online · ${info.models.kundli} (${installed} models)`;
+        chip.classList.add("is-ready");
+      } else {
+        chip.textContent = "Ollama Offline (start ollama serve)";
+        chip.classList.remove("is-ready");
+      }
     } catch {
       chip.textContent = "Preview mode";
     }
@@ -283,13 +290,25 @@
     $("kundli-feedback").textContent = "Sample Kundli loaded.";
   });
 
-  // Kundli submit
+  // Helper: fetch with AbortController timeout so the UI never hangs forever
+  async function fetchWithTimeout(url, options, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Kundli submit: Phase 1 (instant chart) -> Phase 2 (live streaming AI reading)
   $("kundli-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = $("submit-kundli");
     const feedback = $("kundli-feedback");
     const body = $("kundli-reading-body");
     const badge = $("kundli-ai-badge");
+    const wantAi = $("input-ai").checked;
 
     const payload = {
       name: $("input-name").value.trim() || "Native",
@@ -297,7 +316,7 @@
       time: $("input-time").value,
       city: $("input-city").value.trim(),
       country: $("input-country").value.trim(),
-      include_ai_reading: $("input-ai").checked,
+      include_ai_reading: false,
     };
 
     const latVal = $("input-lat").value.trim();
@@ -310,37 +329,111 @@
     if (tzVal) payload.timezone = tzVal;
 
     btn.disabled = true;
-    btn.textContent = "Calculating...";
-    feedback.textContent = "";
+    btn.textContent = "Calculating chart...";
+    feedback.textContent = "Fetching coordinates & Vedic positions...";
 
+    let planetaryData = null;
     try {
-      const res = await fetch("/api/kundli", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const res = await fetchWithTimeout(
+        "/api/kundli",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+        25000
+      );
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.detail || `Server returned ${res.status}`);
       }
 
+      planetaryData = json.planetary_data;
       selectedHouse = 1;
-      renderKundliView(json.planetary_data);
-
-      if (json.ai_status === "ok" && json.prediction) {
-        badge.textContent = json.ai_provider || "AI Ready";
-        body.textContent = json.prediction;
-      } else if (json.ai_status === "skipped") {
-        badge.textContent = "Skipped";
-        body.innerHTML = `<p class="muted-copy">AI reading skipped. Chart and planetary table updated above.</p>`;
-      } else {
-        badge.textContent = "Ollama Offline";
-        body.innerHTML = `<p class="muted-copy">Kundli chart calculate ho gaya! AI reading ke liye local Ollama start karein (<code>ollama serve</code> + <code>ollama pull llama3.1</code>).</p><p class="muted-copy" style="margin-top:8px;"><strong>Details:</strong> ${json.ai_error || "Unavailable"}</p>`;
-      }
-      feedback.textContent = "Kundli generated successfully.";
+      renderKundliView(planetaryData);
+      feedback.textContent = "Chart ready!";
     } catch (err) {
-      feedback.textContent = `Error: ${err.message}`;
+      const msg = err.name === "AbortError"
+        ? "Location lookup timed out (25s). Try entering Latitude/Longitude manually."
+        : err.message;
+      feedback.textContent = `Error: ${msg}`;
+      btn.disabled = false;
+      btn.textContent = "Generate Kundli & Chart";
+      return;
+    }
+
+    if (!wantAi) {
+      badge.textContent = "Skipped";
+      body.innerHTML = `<p class="muted-copy">AI reading skipped. Chart and planetary table updated above.</p>`;
+      btn.disabled = false;
+      btn.textContent = "Generate Kundli & Chart";
+      return;
+    }
+
+    // Phase 2: stream Hinglish reading live so Cloudflare never times out at 100s
+    const startTs = Date.now();
+    badge.textContent = "Loading Ollama...";
+    body.innerHTML = `<p class="muted-copy">Chart ban gaya! Local Ollama se Hinglish reading aa rahi hai... (first run par model VRAM mein load hota hai, 15–45s lag sakte hain)</p>`;
+    btn.textContent = "Generating reading (0s)...";
+
+    const elapsedTimer = setInterval(() => {
+      const secs = Math.floor((Date.now() - startTs) / 1000);
+      btn.textContent = `Generating reading (${secs}s)...`;
+    }, 1000);
+
+    try {
+      const streamRes = await fetchWithTimeout(
+        "/api/kundli-reading/stream",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ planetary_data: planetaryData }),
+        },
+        150000
+      );
+
+      if (!streamRes.ok || !streamRes.body) {
+        throw new Error(`Stream endpoint returned HTTP ${streamRes.status}`);
+      }
+
+      const reader = streamRes.body.getReader();
+      const decoder = new TextDecoder();
+      let fullText = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        if (chunk) {
+          if (!fullText) {
+            badge.textContent = "ollama:llama3.1";
+          }
+          fullText += chunk;
+          body.textContent = fullText;
+        }
+      }
+
+      if (!fullText.trim()) {
+        throw new Error("Ollama returned an empty response.");
+      }
+
+      if (fullText.includes("[Ollama Error]")) {
+        badge.textContent = "Ollama Error";
+        feedback.textContent = "Chart ready; Ollama error occurred.";
+      } else {
+        const totalSecs = ((Date.now() - startTs) / 1000).toFixed(1);
+        badge.textContent = `ollama:llama3.1 · ${totalSecs}s`;
+        feedback.textContent = `Kundli & Hinglish reading ready in ${totalSecs}s!`;
+      }
+    } catch (err) {
+      badge.textContent = "Ollama Offline";
+      const msg = err.name === "AbortError"
+        ? "Ollama response timed out (150s). Check Colab GPU (`!ollama ps`) and retry."
+        : err.message;
+      body.innerHTML = `<p class="muted-copy">Kundli chart calculate ho gaya! AI reading fail hui — check karein ki Colab mein local Ollama running hai (<code>!ollama ps</code>).</p><p class="muted-copy" style="margin-top:8px;"><strong>Details:</strong> ${msg}</p>`;
+      feedback.textContent = "Chart ready; AI reading unavailable.";
     } finally {
+      clearInterval(elapsedTimer);
       btn.disabled = false;
       btn.textContent = "Generate Kundli & Chart";
     }

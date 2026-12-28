@@ -1,0 +1,60 @@
+# AI Astrology (Kundli) & Palmistry Backend (100% Local Ollama)
+
+FastAPI backend & mobile-friendly Web UI running entirely on **local Ollama** (`llama3.1` + `llama3.2-vision`) with zero external LLM API keys:
+
+- **Web UI (`static/`)**: Mobile-friendly frontend with interactive North Indian Diamond SVG Kundli Chart, house inspector, planetary table, and side-by-side OpenCV palm image enhancement preview.
+- **Vedic Astrology (`astrology_engine.py`)**: `geopy` (Nominatim) geocoding + `timezonefinder` timezone lookup + `pyswisseph` with Lahiri Ayanamsa (`swe.SIDM_LAHIRI`).
+- **Palmistry Preprocessing (`palmistry_engine.py`)**: OpenCV grayscale conversion, gentle bilateral denoising, CLAHE contrast enhancement, subtle unsharp-mask sharpening, and base64 encoding.
+- **Local AI Service (`llm_service.py`)**: Connects strictly to local Ollama (`http://localhost:11434/api/generate`) using `llama3.1` for Hinglish Kundli readings and `llama3.2-vision` for Hinglish palm readings.
+- **FastAPI Server (`main.py`)**: Serves the Web UI at `GET /` plus `GET /api/info`, `POST /api/kundli`, `POST /api/palm-reading?include_preview=true`, and `GET /health`.
+- **Google Colab T4 GPU Setup**: `colab_setup.ipynb` (with free Cloudflare Tunnel public URL) and `run_colab.sh`.
+
+## Google Colab Setup (Free T4 GPU)
+
+1. Open [Google Colab](https://colab.research.google.com/) -> **File -> Open notebook -> GitHub**.
+2. Paste this repository URL and open `colab_setup.ipynb`.
+3. Select **Runtime -> Change runtime type -> T4 GPU**.
+4. Set `REPO_URL` in Cell 2 (this repo's `.git` URL) and run all cells top to bottom.
+5. Cell 7 prints a live `https://*.trycloudflare.com` URL you can open directly on your phone.
+
+Or from a Colab/Linux GPU terminal:
+```bash
+chmod +x run_colab.sh
+./run_colab.sh
+```
+
+## Local Quick Start
+
+```bash
+ollama serve
+ollama pull llama3.1
+ollama pull llama3.2-vision
+
+pip install -r requirements.txt
+python test_astrology.py
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### Environment Variables (optional)
+
+- `OLLAMA_GENERATE_URL` (default: `http://localhost:11434/api/generate`)
+- `OLLAMA_KUNDLI_MODEL` (default: `llama3.1`)
+- `OLLAMA_PALM_MODEL` (default: `llama3.2-vision`)
+- `OLLAMA_TIMEOUT_SECONDS` (default: `180`)
+
+## API Endpoints
+
+- `GET /` — Mobile-friendly Web UI (North Indian Diamond Kundli Chart + Palm Reading)
+- `GET /api/info` — Local Ollama configuration status
+- `POST /api/kundli`
+  ```json
+  {
+    "name": "Aarav",
+    "dob": "1998-08-15",
+    "time": "14:30",
+    "city": "Patna",
+    "country": "India"
+  }
+  ```
+- `POST /api/palm-reading?include_preview=true` (`multipart/form-data` with field `file`)
+- `GET /health`

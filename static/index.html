@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jyotish Studio — Vedic Kundli &amp; Palmistry AI</title>
+  <meta
+    name="description"
+    content="Generate accurate Lahiri Ayanamsa Vedic Kundli charts with North Indian Diamond layout and AI-assisted Hinglish Kundli &amp; Palmistry readings."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <header class="site-header">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="28" height="28" fill="none">
+            <rect x="3" y="3" width="30" height="30" stroke="currentColor" stroke-width="1.6" />
+            <path d="M18 3L33 18L18 33L3 18Z" stroke="currentColor" stroke-width="1.6" />
+            <circle cx="18" cy="18" r="3" fill="currentColor" />
+          </svg>
+        </div>
+        <div>
+          <h1>Jyotish Studio</h1>
+          <p class="tagline">Lahiri Ayanamsa Kundli &amp; Hastrekha AI</p>
+        </div>
+      </div>
+
+      <div class="header-meta">
+        <span id="provider-status" class="status-chip" title="LLM provider status">
+          Checking engine...
+        </span>
+      </div>
+    </header>
+
+    <nav class="tab-bar" role="tablist" aria-label="Workspace tabs">
+      <button
+        id="tab-kundli"
+        class="tab-btn is-active"
+        role="tab"
+        aria-selected="true"
+        aria-controls="panel-kundli"
+        type="button"
+      >
+        Janam Kundli
+      </button>
+      <button
+        id="tab-palm"
+        class="tab-btn"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-palm"
+        type="button"
+      >
+        Palm Reading
+      </button>
+    </nav>
+
+    <main>
+      <!-- Kundli Tab -->
+      <section id="panel-kundli" class="tab-panel is-active" role="tabpanel" aria-labelledby="tab-kundli">
+        <div class="workspace-grid">
+          <form id="kundli-form" class="panel form-panel" novalidate>
+            <div class="panel-head">
+              <h2>Birth Details</h2>
+              <button id="load-sample-btn" class="text-btn" type="button">Load sample</button>
+            </div>
+
+            <div class="field">
+              <label for="input-name">Full Name</label>
+              <input id="input-name" name="name" type="text" placeholder="e.g., Aarav Sharma" value="Sample Native" required />
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="input-dob">Date of Birth</label>
+                <input id="input-dob" name="dob" type="date" value="1998-08-15" required />
+              </div>
+              <div class="field">
+                <label for="input-time">Birth Time (24h)</label>
+                <input id="input-time" name="time" type="time" value="14:30" required />
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="input-city">City</label>
+                <input id="input-city" name="city" type="text" placeholder="Patna" value="Patna" required />
+              </div>
+              <div class="field">
+                <label for="input-country">Country</label>
+                <input id="input-country" name="country" type="text" placeholder="India" value="India" required />
+              </div>
+            </div>
+
+            <label class="toggle-row" for="input-ai">
+              <input id="input-ai" type="checkbox" checked />
+              <span>Generate Hinglish AI reading (Local Ollama · llama3.1)</span>
+            </label>
+
+            <details class="advanced-coords">
+              <summary>Optional coordinates override (offline mode)</summary>
+              <div class="field-row">
+                <div class="field">
+                  <label for="input-lat">Latitude</label>
+                  <input id="input-lat" type="number" step="any" placeholder="25.5941" />
+                </div>
+                <div class="field">
+                  <label for="input-lon">Longitude</label>
+                  <input id="input-lon" type="number" step="any" placeholder="85.1376" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="input-tz">Timezone (IANA)</label>
+                <input id="input-tz" type="text" placeholder="Asia/Kolkata" />
+              </div>
+            </details>
+
+            <button id="submit-kundli" class="primary-btn" type="submit">
+              Generate Kundli &amp; Chart
+            </button>
+            <p id="kundli-feedback" class="feedback-text" aria-live="polite"></p>
+          </form>
+
+          <div class="output-stack">
+            <div class="panel chart-panel">
+              <div class="panel-head">
+                <div>
+                  <h2 id="chart-title">North Indian Lagna Chart</h2>
+                  <p id="chart-subtitle" class="panel-sub">Verified sample: 15 Aug 1998, 14:30 IST · Patna</p>
+                </div>
+                <span class="mono-tag">Lahiri</span>
+              </div>
+
+              <div class="summary-strip" id="summary-strip"></div>
+
+              <div class="chart-layout">
+                <div class="svg-wrap">
+                  <svg
+                    id="kundli-svg"
+                    viewBox="0 0 400 400"
+                    role="img"
+                    aria-label="North Indian diamond Kundli birth chart"
+                  ></svg>
+                </div>
+
+                <aside id="house-inspector" class="house-inspector" aria-live="polite">
+                  <p class="inspector-eyebrow">Tap any house</p>
+                  <h3 id="inspector-title">House 1 · Lagna</h3>
+                  <p id="inspector-rashi" class="inspector-rashi"></p>
+                  <ul id="inspector-planets" class="inspector-list"></ul>
+                </aside>
+              </div>
+            </div>
+
+            <div class="panel reading-panel" id="kundli-reading-panel">
+              <div class="panel-head">
+                <h2>Hinglish AI Prediction</h2>
+                <span id="kundli-ai-badge" class="mono-tag">Ready</span>
+              </div>
+              <div id="kundli-reading-body" class="reading-body">
+                <p class="muted-copy">
+                  Submit birth details to generate a personalized Hinglish reading covering Personality,
+                  Career, Wealth, and practical guidance.
+                </p>
+              </div>
+            </div>
+
+            <div class="panel table-panel">
+              <div class="panel-head">
+                <h2>Planetary Positions (Sidereal)</h2>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Planet</th>
+                      <th>Rashi</th>
+                      <th>Degree</th>
+                      <th>Nakshatra</th>
+                      <th>House</th>
+                    </tr>
+                  </thead>
+                  <tbody id="planet-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Palm Tab -->
+      <section id="panel-palm" class="tab-panel" role="tabpanel" aria-labelledby="tab-palm" hidden>
+        <div class="workspace-grid">
+          <form id="palm-form" class="panel form-panel">
+            <div class="panel-head">
+              <h2>Palm Photo Upload</h2>
+              <span class="mono-tag">CLAHE</span>
+            </div>
+            <p class="panel-sub">
+              Clear daylight photo lein jismein Heart, Head aur Life lines seedhe dikhein. OpenCV
+              automatically image contrast boost karega.
+            </p>
+
+            <label id="drop-zone" class="drop-zone" for="palm-file-input">
+              <input
+                id="palm-file-input"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+              />
+              <span class="drop-title">Tap to upload or open camera</span>
+              <span class="drop-sub">JPG, PNG, or WebP · Max clear framing</span>
+            </label>
+
+            <div id="palm-file-name" class="file-chip" hidden></div>
+
+            <button id="submit-palm" class="primary-btn" type="submit" disabled>
+              Analyze Palm Lines
+            </button>
+            <p id="palm-feedback" class="feedback-text" aria-live="polite"></p>
+          </form>
+
+          <div class="output-stack">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Image Enhancement Preview</h2>
+                <span class="mono-tag">OpenCV</span>
+              </div>
+              <div class="preview-pair">
+                <figure class="preview-box">
+                  <figcaption>Original</figcaption>
+                  <div id="original-preview" class="preview-frame">
+                    <span class="muted-copy">No image selected</span>
+                  </div>
+                </figure>
+                <figure class="preview-box">
+                  <figcaption>Enhanced Grayscale (AI Input)</figcaption>
+                  <div id="enhanced-preview" class="preview-frame">
+                    <span class="muted-copy">Appears after upload</span>
+                  </div>
+                </figure>
+              </div>
+            </div>
+
+            <div class="panel reading-panel">
+              <div class="panel-head">
+                <h2>Hinglish Palmistry Reading</h2>
+                <span id="palm-ai-badge" class="mono-tag">Waiting</span>
+              </div>
+              <div id="palm-reading-body" class="reading-body">
+                <p class="muted-copy">
+                  Upload a palm photo to receive Heart Line, Head Line, Life Line, and strengths guidance
+                  in natural Hinglish.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>Calculated with Swiss Ephemeris (Lahiri Ayanamsa). Readings are for cultural reflection and guidance.</p>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

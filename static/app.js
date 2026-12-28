@@ -1183,6 +1183,65 @@
     }
   });
 
+  // Download Full Kundli Patrika PDF
+  $("download-pdf-btn").addEventListener("click", async () => {
+    if (!currentData) {
+      $("kundli-feedback").textContent = "Generate or select a Kundli first.";
+      return;
+    }
+    const btn = $("download-pdf-btn");
+    const labelSpan = btn.querySelector("span");
+    const origText = labelSpan ? labelSpan.textContent : "Download PDF";
+    btn.disabled = true;
+    if (labelSpan) labelSpan.textContent = "Preparing PDF...";
+
+    try {
+      const res = await fetchWithTimeout(
+        "/api/kundli/pdf",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            planetary_data: currentData,
+            prediction: currentPredictionText || "",
+          }),
+        },
+        30000
+      );
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const errJson = await res.json();
+          detail = errJson.detail || detail;
+        } catch {
+          // ignore
+        }
+        throw new Error(detail);
+      }
+
+      const blob = await res.blob();
+      const disp = res.headers.get("Content-Disposition") || "";
+      const match = disp.match(/filename="([^"]+)"/);
+      const safeName = (currentData.name || "Native").replace(/[^A-Za-z0-9_-]+/g, "_");
+      const filename = match ? match[1] : `${safeName}_Kundli_Report.pdf`;
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      $("kundli-feedback").textContent = `Downloaded ${filename}`;
+    } catch (err) {
+      $("kundli-feedback").textContent = `PDF error: ${err.message}`;
+    } finally {
+      btn.disabled = false;
+      if (labelSpan) labelSpan.textContent = origText;
+    }
+  });
+
   // Boot
   renderSidebar();
   checkEngineStatus();

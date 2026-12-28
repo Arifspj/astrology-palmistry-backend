@@ -6,7 +6,8 @@ FastAPI backend & mobile-friendly Web UI running entirely on **local Ollama** (`
 - **Vedic Astrology (`astrology_engine.py`)**: `geopy` (Nominatim) geocoding + `timezonefinder` timezone lookup + `pyswisseph` with Lahiri Ayanamsa (`swe.SIDM_LAHIRI`).
 - **Palmistry Preprocessing (`palmistry_engine.py`)**: OpenCV grayscale conversion, gentle bilateral denoising, CLAHE contrast enhancement, subtle unsharp-mask sharpening, and base64 encoding.
 - **Local AI Service (`llm_service.py`)**: Connects strictly to local Ollama (`http://localhost:11434/api/generate`) using `llama3.1` for Hinglish Kundli readings and `minicpm-v` for Hinglish palm readings.
-- **FastAPI Server (`main.py`)**: Serves the Web UI at `GET /` plus `GET /api/info`, `POST /api/kundli`, `POST /api/palm-reading?include_preview=true`, and `GET /health`.
+- **PDF Report Export (`pdf_generator.py`)**: Production-grade 4-page A4 Vedic Kundli Patrika PDF (vector Lagna & Chandra North Indian charts, Panchang, Numerology, Planets, Doshas, Vimshottari Dasha, Predictions, and Remedies) powered by `reportlab`.
+- **FastAPI Server (`main.py`)**: Serves the Web UI at `GET /` plus `GET /api/info`, `POST /api/kundli`, `POST /api/kundli-reading/stream`, `POST /api/kundli/pdf`, `POST /api/palm-reading?include_preview=true`, and `GET /health`.
 - **Google Colab T4 GPU Setup**: `colab_setup.ipynb` (with free Cloudflare Tunnel public URL) and `run_colab.sh`.
 
 ## Google Colab Setup (Free T4 GPU)

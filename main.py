@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -23,6 +23,7 @@ from llm_service import (
     stream_kundli_reading,
 )
 from palmistry_engine import preprocess_palm_image_to_base64
+from pdf_generator import build_kundli_pdf
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -191,6 +192,38 @@ def kundli_reading_stream_endpoint(request: KundliReadingRequest) -> StreamingRe
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
+        },
+    )
+
+
+class KundliPdfRequest(BaseModel):
+    planetary_data: dict[str, Any] = Field(
+        ...,
+        description="Complete planetary JSON returned by POST /api/kundli.",
+    )
+    prediction: Optional[str] = Field(
+        default="",
+        description="Optional AI Hinglish prediction text to include in the PDF report.",
+    )
+
+
+@app.post("/api/kundli/pdf")
+def kundli_pdf_endpoint(request: KundliPdfRequest) -> Response:
+    """Generate and download a production-grade multi-page Vedic Kundli Patrika PDF."""
+    try:
+        pdf_bytes, filename = build_kundli_pdf(
+            request.planetary_data,
+            prediction_text=request.prediction or "",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"PDF generation failed: {exc}") from exc
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
         },
     )
 
